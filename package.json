@@ -1,10 +1,10 @@
 {
-  "name": "ctx-tax",
+  "name": "ctx-burn",
   "version": "0.1.0",
   "description": "Audit the turn-0 context window tax of your AI coding agents (Claude Code, Cursor, Windsurf, Copilot, MCP servers).",
   "type": "module",
   "bin": {
-    "ctx-tax": "./dist/index.js"
+    "ctx-burn": "dist/index.js"
   },
   "files": [
     "dist",
@@ -13,11 +13,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/fournarin/ctx-tax.git"
+    "url": "git+https://github.com/fournarin/ctx-burn.git"
   },
-  "homepage": "https://github.com/fournarin/ctx-tax#readme",
+  "homepage": "https://github.com/fournarin/ctx-burn#readme",
   "bugs": {
-    "url": "https://github.com/fournarin/ctx-tax/issues"
+    "url": "https://github.com/fournarin/ctx-burn/issues"
   },
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --clean --no-config",

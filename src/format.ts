@@ -100,10 +100,10 @@ function renderStackedBar(rulesRatio: number, mcpRatio: number, mcpColor: string
 
 export function formatHelp(c: Palette): string {
   return `
-${c.bold}ctx-tax${c.reset} — Audit the turn-0 context window tax of your AI coding agents
+${c.bold}ctx-burn${c.reset} — Audit the turn-0 context window tax of your AI coding agents
 
 ${c.bold}Usage:${c.reset}
-  npx ctx-tax [dir] [options]
+  npx ctx-burn [dir] [options]
 
 ${c.bold}Options:${c.reset}
   -p, --probe           Spawn stdio MCP servers and measure live tools/list schemas
@@ -121,7 +121,7 @@ ${c.dim}Tokenizer: o200k_base BPE (exact for GPT; close est. for Claude/Gemini).
 
 function formatEmptyState(data: AuditReportData, c: Palette): string {
   const windowK = Number((data.contextWindow / 1000).toFixed(2));
-  const titleText = `ctx-tax · Turn-0 Context Audit (${fmtNum(windowK)}k window)`;
+  const titleText = `ctx-burn · Turn-0 Context Audit (${fmtNum(windowK)}k window)`;
   const badgeLabel = " EMPTY ";
   const badgeStyled = `${c.bgDim}${badgeLabel}${c.reset}`;
   const padTitle = Math.max(1, REPORT_WIDTH - titleText.length - badgeLabel.length);
@@ -239,7 +239,7 @@ export function formatReport(data: AuditReportData, c: Palette): string {
 
   const status = getStatusBadge(totalRatio, c);
   const windowK = Number((contextWindow / 1000).toFixed(2));
-  const titleText = `ctx-tax · Turn-0 Context Audit (${fmtNum(windowK)}k window)`;
+  const titleText = `ctx-burn · Turn-0 Context Audit (${fmtNum(windowK)}k window)`;
   const padTitle = Math.max(1, REPORT_WIDTH - titleText.length - status.label.length);
 
   const lines: string[] = [

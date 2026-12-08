@@ -16,12 +16,12 @@ function countExactTokens(text) {
   return encode(text, { disallowedSpecial: new Set() }).length;
 }
 
-function makeTempDir(prefix = "ctx-tax-test-") {
+function makeTempDir(prefix = "ctx-burn-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
 async function runCli(args, options = {}) {
-  const homeDir = options.homeDir ?? makeTempDir("ctx-tax-home-");
+  const homeDir = options.homeDir ?? makeTempDir("ctx-burn-home-");
   const env = {
     ...process.env,
     HOME: homeDir,
@@ -361,7 +361,7 @@ rl.on("line", (line) => {
 test("invalid --context, --budget, --timeout, unknown flags, and nonexistent directory exit 1 cleanly", async () => {
   const cases = [
     ["--not-a-flag"],
-    ["/nonexistent-ctx-tax-path-xyz"],
+    ["/nonexistent-ctx-burn-path-xyz"],
     [".", "--context", "abck"],
     [".", "--context", "0"],
     [".", "--context", "-128k"],
@@ -381,8 +381,8 @@ test("invalid --context, --budget, --timeout, unknown flags, and nonexistent dir
 });
 
 test("--budget pass/fail, empty state, smart rule tip, and NO_COLOR behavior", async (t) => {
-  const emptyDir = makeTempDir("ctx-tax-empty-");
-  const ruleHeavyDir = makeTempDir("ctx-tax-rules-");
+  const emptyDir = makeTempDir("ctx-burn-empty-");
+  const ruleHeavyDir = makeTempDir("ctx-burn-rules-");
   t.after(() => {
     fs.rmSync(emptyDir, { recursive: true, force: true });
     fs.rmSync(ruleHeavyDir, { recursive: true, force: true });

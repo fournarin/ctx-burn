@@ -277,7 +277,7 @@ function probeLiveStdioServer(
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "ctx-tax", version: clientVersion }
+        clientInfo: { name: "ctx-burn", version: clientVersion }
       }
     });
     if (!sent) finish({ status: "error", result: null });

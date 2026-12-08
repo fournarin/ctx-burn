@@ -76,7 +76,7 @@ async function main(): Promise<void> {
     positionals = parsed.positionals;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    fail(`${msg}. Run ${cErr.bold}ctx-tax --help${cErr.reset} for usage.`, cErr);
+    fail(`${msg}. Run ${cErr.bold}ctx-burn --help${cErr.reset} for usage.`, cErr);
   }
 
   if (values.help) {
@@ -90,7 +90,7 @@ async function main(): Promise<void> {
   }
 
   if (positionals.length > 1) {
-    fail(`Unexpected argument: ${positionals[1]}. Run ${cErr.bold}ctx-tax --help${cErr.reset} for usage.`, cErr);
+    fail(`Unexpected argument: ${positionals[1]}. Run ${cErr.bold}ctx-burn --help${cErr.reset} for usage.`, cErr);
   }
 
   const targetDir = positionals[0] ? path.resolve(positionals[0]) : process.cwd();

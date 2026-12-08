@@ -1,34 +1,34 @@
-# ctx-tax
+# ctx-burn
 
 **Audit the turn-0 context window tax of your AI coding agents before you even type your first prompt.**
 
-[![npm version](https://img.shields.io/npm/v/ctx-tax.svg)](https://www.npmjs.com/package/ctx-tax)
-[![CI](https://github.com/fournarin/ctx-tax/actions/workflows/ci.yml/badge.svg)](https://github.com/fournarin/ctx-tax/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/fournarin/ctx-tax/blob/main/LICENSE)
+[![npm version](https://img.shields.io/npm/v/ctx-burn.svg)](https://www.npmjs.com/package/ctx-burn)
+[![CI](https://github.com/fournarin/ctx-burn/actions/workflows/ci.yml/badge.svg)](https://github.com/fournarin/ctx-burn/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/fournarin/ctx-burn/blob/main/LICENSE)
 
 Every time you start a session in **Claude Code**, **Cursor**, **Windsurf**, **VS Code Copilot**, or **Claude Desktop**, your agent silently injects instruction files (`CLAUDE.md`, `.cursor/rules`, `AGENTS.md`) and full JSON tool schemas from every enabled **MCP server** into the system prompt.
 
 Install 4–6 MCP servers globally and you can easily burn **25,000–45,000+ tokens (15–20% of your context window)** on Turn 0—degrading reasoning quality, increasing latency, and draining rate limits on every turn.
 
-![ctx-tax terminal demo](https://raw.githubusercontent.com/fournarin/ctx-tax/main/assets/demo.png)
+![ctx-burn terminal demo](https://raw.githubusercontent.com/fournarin/ctx-burn/main/assets/demo.png)
 
 ## Quick Start
 
 Run inside any project directory with zero configuration:
 
 ```bash
-npx ctx-tax
+npx ctx-burn
 ```
 
 Or audit a specific repository path:
 
 ```bash
-npx ctx-tax ./path/to/repo
+npx ctx-burn ./path/to/repo
 ```
 
 ### Exact vs. Estimated Counts
 
-`ctx-tax` never fabricates numbers:
+`ctx-burn` never fabricates numbers:
 
 - **Instruction & rule files:** Tokenized with **`o200k_base` BPE** via `gpt-tokenizer` (exact token count for OpenAI GPT models, and a close ~estimate for Claude and Gemini without shipping multi-MB tokenizer binaries).
 - **Cursor `.mdc` frontmatter awareness:** Parses YAML frontmatter in `.cursor/rules/**/*.mdc`. Rules with `alwaysApply: true` or legacy rules without `globs`/`description` count toward Turn-0 tax; glob-scoped/conditional `.mdc` rules are reported separately as skipped so Turn-0 counts are never artificially inflated.
@@ -36,7 +36,7 @@ npx ctx-tax ./path/to/repo
 - **Live MCP probing (`--probe`):** Spawns configured `stdio` MCP servers concurrently, sends JSON-RPC `initialize` + `tools/list`, tokenizes the live tool schemas, and marks them `live` without `~` (with `remote`, `timeout`, or `est` tags if fallback was required):
 
 ```bash
-npx ctx-tax --probe
+npx ctx-burn --probe
 ```
 
 ## What It Scans
@@ -73,19 +73,19 @@ Respects `NO_COLOR` and automatically disables ANSI escape codes when stdout/std
 Prevent rule files and MCP configs from silently bloating over time by failing CI when project turn-0 overhead crosses your threshold:
 
 ```bash
-npx ctx-tax --no-global --budget 20k
+npx ctx-burn --no-global --budget 20k
 ```
 
 Example GitHub Actions step:
 
 ```yaml
 - name: Check Turn-0 Context Budget
-  run: npx --yes ctx-tax --no-global --budget 20k
+  run: npx --yes ctx-burn --no-global --budget 20k
 ```
 
 ## Privacy & Security
 
-`ctx-tax` runs 100% locally on your machine with zero network calls and zero telemetry. No file contents, API keys, or environment variables ever leave your device.
+`ctx-burn` runs 100% locally on your machine with zero network calls and zero telemetry. No file contents, API keys, or environment variables ever leave your device.
 
 ## License
 
