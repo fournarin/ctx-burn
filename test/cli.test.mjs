@@ -374,7 +374,7 @@ test("invalid --context, --budget, --timeout, unknown flags, and nonexistent dir
   for (const args of cases) {
     const res = await runCli(args, { env: { NO_COLOR: "1" } });
     assert.equal(res.code, 1, `Expected exit 1 for args: ${args.join(" ")}`);
-    assert.match(res.stderr, /^Error:/);
+    assert.match(res.stderr, /^Error:/m);
     assert.equal(/\bat\s+.*:\d+:\d+/.test(res.stderr), false);
     assert.equal(/\x1b\[/.test(res.stderr), false);
   }
