@@ -1,0 +1,543 @@
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { encode } from "gpt-tokenizer/encoding/o200k_base";
+
+export interface RuleItem {
+  label: string;
+  scope: "project" | "global";
+  tokens: number;
+  bytes: number;
+}
+
+export interface ConditionalRuleSummary {
+  count: number;
+  deferredTokens: number;
+}
+
+export interface RuleScanResult {
+  rules: RuleItem[];
+  conditionalRules: ConditionalRuleSummary;
+}
+
+export interface McpServerConfig {
+  name: string;
+  source: string;
+  scope: "project" | "global";
+  transport: "stdio" | "remote";
+  command?: string;
+  args: string[];
+  url?: string;
+  env?: Record<string, string>;
+}
+
+const SPECIAL_TOKEN_OPTS = { disallowedSpecial: new Set<string>() };
+
+/** Count exact BPE tokens (o200k_base), treating special-token literals as plain text. */
+export function countTokens(text: string): number {
+  if (!text) return 0;
+  return encode(text, SPECIAL_TOKEN_OPTS).length;
+}
+
+function readFileSafe(filePath: string): string | null {
+  try {
+    const stat = fs.statSync(filePath);
+    if (stat.isFile()) {
+      return fs.readFileSync(filePath, "utf8");
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function safeRealpath(targetPath: string): string {
+  try {
+    return fs.realpathSync(targetPath);
+  } catch {
+    return targetPath;
+  }
+}
+
+interface MdcFrontmatter {
+  alwaysApply?: boolean;
+  hasGlobs: boolean;
+  hasDescription: boolean;
+}
+
+function stripYamlQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function isEmptyYamlValue(value: string): boolean {
+  const clean = stripYamlQuotes(value);
+  return clean === "" || clean === "[]" || clean === "null" || clean === "~";
+}
+
+function parseMdcFrontmatter(content: string): MdcFrontmatter | null {
+  const normalized = content.replace(/^\uFEFF/, "");
+  const lines = normalized.split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return null;
+
+  let endIdx = -1;
+  for (let i = 1; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (trimmed === "---" || trimmed === "...") {
+      endIdx = i;
+      break;
+    }
+  }
+  if (endIdx === -1) return null;
+
+  const fmLines = lines.slice(1, endIdx);
+  let alwaysApply: boolean | undefined;
+  let hasGlobs = false;
+  let hasDescription = false;
+  let activeKey: "globs" | "description" | null = null;
+
+  for (const rawLine of fmLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    // Handle indented continuation / YAML list items for globs or description.
+    if (/^\s+/.test(rawLine) && activeKey) {
+      if (activeKey === "globs") {
+        const item = trimmed.replace(/^-\s*/, "");
+        if (!isEmptyYamlValue(item)) hasGlobs = true;
+      } else if (activeKey === "description") {
+        if (!isEmptyYamlValue(trimmed)) hasDescription = true;
+      }
+      continue;
+    }
+
+    const kvMatch = rawLine.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (!kvMatch) {
+      activeKey = null;
+      continue;
+    }
+
+    const key = kvMatch[1];
+    // Strip unquoted trailing YAML comment on the same line.
+    let val = kvMatch[2].trim();
+    if (!val.startsWith('"') && !val.startsWith("'")) {
+      const hashIdx = val.indexOf(" #");
+      if (hashIdx !== -1) val = val.slice(0, hashIdx).trim();
+    }
+
+    if (key === "alwaysApply") {
+      activeKey = null;
+      const clean = stripYamlQuotes(val).toLowerCase();
+      if (clean === "true") alwaysApply = true;
+      else if (clean === "false") alwaysApply = false;
+    } else if (key === "globs") {
+      activeKey = "globs";
+      if (val && !isEmptyYamlValue(val)) hasGlobs = true;
+    } else if (key === "description") {
+      activeKey = "description";
+      if (val && val !== "|" && val !== ">" && !isEmptyYamlValue(val)) hasDescription = true;
+    } else {
+      activeKey = null;
+    }
+  }
+
+  return { alwaysApply, hasGlobs, hasDescription };
+}
+
+function isMdcAlwaysLoaded(content: string): boolean {
+  const fm = parseMdcFrontmatter(content);
+  if (!fm) return true;
+  if (fm.alwaysApply === true) return true;
+  if (fm.alwaysApply === false) return false;
+  // Legacy Cursor rule behavior: no globs and no description means always-on.
+  return !fm.hasGlobs && !fm.hasDescription;
+}
+
+function collectRuleFilesRecursive(rootDir: string, extensions: string[]): string[] {
+  try {
+    const rootStat = fs.lstatSync(rootDir);
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return [];
+  } catch {
+    return [];
+  }
+
+  const collected: string[] = [];
+
+  const walk = (dir: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile() && extensions.some((ext) => entry.name.toLowerCase().endsWith(ext))) {
+        collected.push(fullPath);
+      }
+    }
+  };
+
+  walk(rootDir);
+  return collected;
+}
+
+interface DirScanOutcome {
+  item: RuleItem | null;
+  conditionalCount: number;
+  deferredTokens: number;
+}
+
+function scanRuleDirectory(
+  dirPath: string,
+  labelPrefix: string,
+  extensions: string[],
+  checkMdcFrontmatter: boolean
+): DirScanOutcome {
+  const files = collectRuleFilesRecursive(dirPath, extensions);
+  if (files.length === 0) {
+    return { item: null, conditionalCount: 0, deferredTokens: 0 };
+  }
+
+  const loadedContents: string[] = [];
+  let conditionalCount = 0;
+  let deferredTokens = 0;
+
+  for (const filePath of files) {
+    const text = readFileSafe(filePath);
+    if (text === null) continue;
+
+    if (checkMdcFrontmatter && filePath.toLowerCase().endsWith(".mdc") && !isMdcAlwaysLoaded(text)) {
+      conditionalCount += 1;
+      deferredTokens += countTokens(text);
+    } else {
+      loadedContents.push(text);
+    }
+  }
+
+  if (loadedContents.length === 0) {
+    return { item: null, conditionalCount, deferredTokens };
+  }
+
+  const combined = loadedContents.join("\n");
+  const unit = loadedContents.length === 1 ? "file" : "files";
+  return {
+    item: {
+      label: `${labelPrefix} (${loadedContents.length} ${unit})`,
+      scope: "project",
+      tokens: countTokens(combined),
+      bytes: Buffer.byteLength(combined, "utf8")
+    },
+    conditionalCount,
+    deferredTokens
+  };
+}
+
+/** Scan project and optional global AI instruction files and recursive rule directories. */
+export function scanInstructionFiles(cwd: string, includeGlobal = true): RuleScanResult {
+  const home = os.homedir();
+  const candidates: Array<{ path: string; label: string; scope: "project" | "global" }> = [
+    { path: path.join(cwd, "CLAUDE.md"), label: "CLAUDE.md", scope: "project" },
+    { path: path.join(cwd, "CLAUDE.local.md"), label: "CLAUDE.local.md", scope: "project" },
+    { path: path.join(cwd, ".claude", "CLAUDE.md"), label: ".claude/CLAUDE.md", scope: "project" },
+    { path: path.join(cwd, "AGENTS.md"), label: "AGENTS.md", scope: "project" },
+    { path: path.join(cwd, "GEMINI.md"), label: "GEMINI.md", scope: "project" },
+    { path: path.join(cwd, ".cursorrules"), label: ".cursorrules", scope: "project" },
+    { path: path.join(cwd, ".windsurfrules"), label: ".windsurfrules", scope: "project" },
+    { path: path.join(cwd, ".github", "copilot-instructions.md"), label: ".github/copilot-instructions.md", scope: "project" }
+  ];
+
+  if (includeGlobal) {
+    candidates.push({ path: path.join(home, ".claude", "CLAUDE.md"), label: "~/.claude/CLAUDE.md", scope: "global" });
+  }
+
+  const rules: RuleItem[] = [];
+  const seenPaths = new Set<string>();
+
+  for (const item of candidates) {
+    const resolved = safeRealpath(item.path);
+    if (seenPaths.has(resolved)) continue;
+
+    const content = readFileSafe(item.path);
+    if (content !== null) {
+      seenPaths.add(resolved);
+      rules.push({
+        label: item.label,
+        scope: item.scope,
+        tokens: countTokens(content),
+        bytes: Buffer.byteLength(content, "utf8")
+      });
+    }
+  }
+
+  const dirScans = [
+    scanRuleDirectory(path.join(cwd, ".cursor", "rules"), ".cursor/rules/", [".md", ".mdc"], true),
+    scanRuleDirectory(path.join(cwd, ".claude", "rules"), ".claude/rules/", [".md"], false),
+    scanRuleDirectory(path.join(cwd, ".github", "instructions"), ".github/instructions/", [".md"], false)
+  ];
+
+  let conditionalCount = 0;
+  let deferredTokens = 0;
+  for (const dirResult of dirScans) {
+    if (dirResult.item) rules.push(dirResult.item);
+    conditionalCount += dirResult.conditionalCount;
+    deferredTokens += dirResult.deferredTokens;
+  }
+
+  return {
+    rules: rules.sort((a, b) => b.tokens - a.tokens),
+    conditionalRules: { count: conditionalCount, deferredTokens }
+  };
+}
+
+/** Strip // and /* *\/ comments outside JSON string literals. */
+function stripJsonComments(input: string): string {
+  let out = "";
+  let inString = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inString) {
+      out += ch;
+      if (ch === "\\" && i + 1 < input.length) {
+        out += input[i + 1];
+        i += 1;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch === "/" && input[i + 1] === "/") {
+      while (i < input.length && input[i] !== "\n" && input[i] !== "\r") {
+        i += 1;
+      }
+      i -= 1;
+    } else if (ch === "/" && input[i + 1] === "*") {
+      i += 2;
+      while (i < input.length && !(input[i] === "*" && input[i + 1] === "/")) {
+        i += 1;
+      }
+      i += 1;
+    } else {
+      out += ch;
+    }
+  }
+
+  return out;
+}
+
+/** Remove trailing commas before } or ] outside JSON string literals. */
+function stripTrailingCommas(input: string): string {
+  let out = "";
+  let inString = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inString) {
+      out += ch;
+      if (ch === "\\" && i + 1 < input.length) {
+        out += input[i + 1];
+        i += 1;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+    } else if (ch === ",") {
+      let j = i + 1;
+      while (j < input.length && /\s/.test(input[j])) {
+        j += 1;
+      }
+      if (input[j] !== "}" && input[j] !== "]") {
+        out += ch;
+      }
+    } else {
+      out += ch;
+    }
+  }
+
+  return out;
+}
+
+function parseJsoncObject(raw: string): Record<string, unknown> | null {
+  try {
+    const clean = stripTrailingCommas(stripJsonComments(raw.replace(/^\uFEFF/, "")));
+    const parsed = JSON.parse(clean) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeEnv(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === "string") out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function collectServerMap(
+  map: unknown,
+  sourceLabel: string,
+  scope: "project" | "global",
+  out: McpServerConfig[]
+): void {
+  if (!map || typeof map !== "object" || Array.isArray(map)) return;
+
+  for (const [name, rawCfg] of Object.entries(map)) {
+    if (!rawCfg || typeof rawCfg !== "object" || Array.isArray(rawCfg)) continue;
+    const cfg = rawCfg as Record<string, unknown>;
+
+    if (cfg.disabled === true || cfg.enabled === false) continue;
+
+    if (typeof cfg.command === "string" && cfg.command.trim().length > 0) {
+      out.push({
+        name,
+        source: sourceLabel,
+        scope,
+        transport: "stdio",
+        command: cfg.command,
+        args: Array.isArray(cfg.args) ? cfg.args.filter((a): a is string => typeof a === "string") : [],
+        env: sanitizeEnv(cfg.env)
+      });
+    } else {
+      const urlCandidate =
+        (typeof cfg.url === "string" && cfg.url.trim()) ||
+        (typeof cfg.serverUrl === "string" && cfg.serverUrl.trim()) ||
+        "";
+      if (urlCandidate) {
+        out.push({
+          name,
+          source: sourceLabel,
+          scope,
+          transport: "remote",
+          args: [],
+          url: urlCandidate
+        });
+      }
+    }
+  }
+}
+
+function resolveClaudeProjectEntry(obj: Record<string, unknown>, cwd: string): Record<string, unknown> | null {
+  if (!obj.projects || typeof obj.projects !== "object" || Array.isArray(obj.projects)) return null;
+  const projects = obj.projects as Record<string, unknown>;
+  const resolvedCwd = safeRealpath(cwd);
+  const key = Object.hasOwn(projects, cwd)
+    ? cwd
+    : Object.hasOwn(projects, resolvedCwd)
+      ? resolvedCwd
+      : null;
+  const entry = key ? projects[key] : undefined;
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  return entry as Record<string, unknown>;
+}
+
+/** Scan project and optional global MCP server configs with JSONC support and deduplication. */
+export function scanMcpConfigs(cwd: string, includeGlobal = true): McpServerConfig[] {
+  const home = os.homedir();
+  const claudeJsonPath = path.join(home, ".claude.json");
+  const claudeJsonRaw = readFileSafe(claudeJsonPath);
+  const claudeJsonObj = claudeJsonRaw ? parseJsoncObject(claudeJsonRaw) : null;
+  const claudeProjectEntry = claudeJsonObj ? resolveClaudeProjectEntry(claudeJsonObj, cwd) : null;
+
+  const disabledMcpjson = new Set<string>();
+  if (claudeProjectEntry && Array.isArray(claudeProjectEntry.disabledMcpjsonServers)) {
+    for (const name of claudeProjectEntry.disabledMcpjsonServers) {
+      if (typeof name === "string") disabledMcpjson.add(name);
+    }
+  }
+
+  const projectConfigFiles = [
+    { path: path.join(cwd, ".mcp.json"), label: ".mcp.json", filterDisabledMcpjson: true },
+    { path: path.join(cwd, ".cursor", "mcp.json"), label: ".cursor/mcp.json", filterDisabledMcpjson: false },
+    { path: path.join(cwd, ".vscode", "mcp.json"), label: ".vscode/mcp.json", filterDisabledMcpjson: false }
+  ];
+
+  const candidateServers: McpServerConfig[] = [];
+
+  for (const cfg of projectConfigFiles) {
+    const raw = readFileSafe(cfg.path);
+    if (!raw) continue;
+    const parsed = parseJsoncObject(raw);
+    if (!parsed) continue;
+
+    const localBatch: McpServerConfig[] = [];
+    collectServerMap(parsed.mcpServers, cfg.label, "project", localBatch);
+    collectServerMap(parsed.servers, cfg.label, "project", localBatch);
+
+    for (const srv of localBatch) {
+      if (cfg.filterDisabledMcpjson && disabledMcpjson.has(srv.name)) continue;
+      candidateServers.push(srv);
+    }
+  }
+
+  if (claudeProjectEntry) {
+    collectServerMap(claudeProjectEntry.mcpServers, "~/.claude.json (project)", "project", candidateServers);
+    collectServerMap(claudeProjectEntry.servers, "~/.claude.json (project)", "project", candidateServers);
+  }
+
+  if (includeGlobal) {
+    if (claudeJsonObj) {
+      collectServerMap(claudeJsonObj.mcpServers, "~/.claude.json", "global", candidateServers);
+      collectServerMap(claudeJsonObj.servers, "~/.claude.json", "global", candidateServers);
+    }
+
+    const globalFiles = [
+      { path: path.join(home, ".cursor", "mcp.json"), label: "~/.cursor/mcp.json" },
+      { path: path.join(home, ".codeium", "windsurf", "mcp_config.json"), label: "~/.codeium/windsurf/mcp_config.json" },
+      { path: path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json"), label: "claude_desktop_config.json" },
+      { path: path.join(home, ".config", "Claude", "claude_desktop_config.json"), label: "claude_desktop_config.json" }
+    ];
+
+    const appData = process.env.APPDATA || (process.platform === "win32" ? path.join(home, "AppData", "Roaming") : "");
+    if (appData) {
+      globalFiles.push({
+        path: path.join(appData, "Claude", "claude_desktop_config.json"),
+        label: "claude_desktop_config.json"
+      });
+    }
+
+    for (const cfg of globalFiles) {
+      const raw = readFileSafe(cfg.path);
+      if (!raw) continue;
+      const parsed = parseJsoncObject(raw);
+      if (!parsed) continue;
+      collectServerMap(parsed.mcpServers, cfg.label, "global", candidateServers);
+      collectServerMap(parsed.servers, cfg.label, "global", candidateServers);
+    }
+  }
+
+  // Project configs are collected before global configs, so deduping by name preserves project precedence.
+  const deduped: McpServerConfig[] = [];
+  const seenNames = new Set<string>();
+  for (const srv of candidateServers) {
+    if (seenNames.has(srv.name)) continue;
+    seenNames.add(srv.name);
+    deduped.push(srv);
+  }
+
+  return deduped;
+}
