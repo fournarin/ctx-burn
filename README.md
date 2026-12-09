@@ -6,7 +6,7 @@
 [![CI](https://github.com/fournarin/ctx-burn/actions/workflows/ci.yml/badge.svg)](https://github.com/fournarin/ctx-burn/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/fournarin/ctx-burn/blob/main/LICENSE)
 
-Every time you start a session in **Claude Code**, **Cursor**, **Windsurf**, **Cline**, **VS Code Copilot**, **Gemini CLI**, or **Claude Desktop**, your agent silently injects instruction files (`CLAUDE.md`, `.cursor/rules`, `AGENTS.md`) and full JSON tool schemas from every enabled **MCP server** into the system prompt.
+Every time you start a session in **Claude Code**, **Cursor**, **Windsurf**, **Cline**, **VS Code Copilot**, **Gemini CLI**, or **Claude Desktop**, your agent can inject instruction files (`CLAUDE.md`, `.cursor/rules`, `AGENTS.md`) and large JSON tool schemas from every enabled **MCP server** into the system prompt.
 
 Install 4–6 MCP servers globally and you can easily burn **25,000–45,000+ tokens (15–20% of your context window)** on Turn 0—degrading reasoning quality, increasing latency, and draining rate limits on every turn.
 
@@ -88,7 +88,7 @@ Example GitHub Actions step:
 
 ## Privacy & Security
 
-`ctx-burn` runs 100% locally on your machine with zero network calls and zero telemetry. No file contents, API keys, or environment variables ever leave your device.
+By default, `ctx-burn` runs 100% offline on your machine with zero network calls and zero telemetry—no file contents, API keys, or environment variables ever leave your device. Only when you explicitly pass `--probe` does it spawn your configured local `stdio` MCP server commands to request `tools/list` (only run `--probe` on configs you trust).
 
 ## License
 

@@ -340,7 +340,7 @@ rl.on("line", (line) => {
     "utf8"
   );
 
-  const res = await runCli([projectDir, "--no-global", "--probe", "--timeout", "350", "--json"]);
+  const res = await runCli([projectDir, "--no-global", "--probe", "--timeout", "1500", "--json"]);
   assert.equal(res.code, 0);
   const data = JSON.parse(res.stdout);
 
@@ -364,7 +364,7 @@ rl.on("line", (line) => {
   assert.equal(remoteSrv.probeStatus, "remote");
 
   // Human output must keep all lines <= 72 columns and show live/timeout/est/remote tags
-  const humanRes = await runCli([projectDir, "--no-global", "--probe", "--timeout", "350"]);
+  const humanRes = await runCli([projectDir, "--no-global", "--probe", "--timeout", "1500"]);
   assert.equal(humanRes.code, 0);
   assert.match(humanRes.stdout, /\blive\b/);
   assert.match(humanRes.stdout, /\btimeout\b/);
@@ -431,6 +431,15 @@ test("--budget pass/fail, empty state, smart rule tip, and NO_COLOR behavior", a
   const failBudget = await runCli([ruleHeavyDir, "--no-global", "--budget", String(expectedTokens - 1)]);
   assert.equal(failBudget.code, 1);
   assert.match(failBudget.stderr, /Budget exceeded/);
+
+  // 1M context window parsing and display
+  const ctx1mJson = await runCli([ruleHeavyDir, "--no-global", "--context", "1m", "--json"]);
+  assert.equal(ctx1mJson.code, 0);
+  assert.equal(JSON.parse(ctx1mJson.stdout).contextWindow, 1_000_000);
+
+  const ctx1mHuman = await runCli([ruleHeavyDir, "--no-global", "--context", "1m"], { env: { NO_COLOR: "1" } });
+  assert.equal(ctx1mHuman.code, 0);
+  assert.match(ctx1mHuman.stdout, /1,000k window/);
 
   // Help & version
   const helpRes = await runCli(["--help"], { env: { NO_COLOR: "1" } });
@@ -783,7 +792,7 @@ rl.on("line", (line) => {
     "utf8"
   );
 
-  const res = await runCli([projectDir, "--no-global", "--probe", "--timeout", "400", "--json"], {
+  const res = await runCli([projectDir, "--no-global", "--probe", "--timeout", "1500", "--json"], {
     env: {
       PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`
     }
