@@ -28,7 +28,10 @@ export interface AuditReportData {
 
 export function createPalette(isTty: boolean | undefined): Palette {
   const noColor = Boolean(process.env.NO_COLOR && process.env.NO_COLOR.length > 0);
-  if (!isTty || noColor) {
+  const forceEnv = process.env.FORCE_COLOR;
+  const forceDisable = forceEnv === "0" || forceEnv?.toLowerCase() === "false";
+  const forceEnable = Boolean(forceEnv && forceEnv.length > 0 && !forceDisable);
+  if (noColor || forceDisable || (!isTty && !forceEnable)) {
     return {
       reset: "",
       bold: "",

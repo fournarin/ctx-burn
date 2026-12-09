@@ -66,7 +66,7 @@ npx ctx-burn --probe
 | `-h, --help` | Show help message | — |
 | `-v, --version` | Show version | — |
 
-Respects `NO_COLOR` and automatically disables ANSI escape codes when stdout/stderr is not a TTY.
+Respects `NO_COLOR` / `FORCE_COLOR` and automatically disables ANSI escape codes when stdout/stderr is not a TTY.
 
 ## Enforce a Context Budget in CI
 

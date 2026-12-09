@@ -26,9 +26,11 @@ async function runCli(args, options = {}) {
     ...process.env,
     HOME: homeDir,
     USERPROFILE: homeDir,
-    APPDATA: path.join(homeDir, "AppData", "Roaming"),
-    ...options.env
+    APPDATA: path.join(homeDir, "AppData", "Roaming")
   };
+  delete env.FORCE_COLOR;
+  delete env.NO_COLOR;
+  Object.assign(env, options.env);
 
   try {
     const { stdout, stderr } = await execFileAsync(process.execPath, [CLI_PATH, ...args], {
