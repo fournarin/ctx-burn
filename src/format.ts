@@ -135,13 +135,16 @@ function formatEmptyState(data: AuditReportData, c: Palette): string {
     `${c.dim}${"─".repeat(REPORT_WIDTH)}${c.reset}`,
     `No AI agent rule files or MCP configs detected in this directory.`,
     "",
-    `  ${c.dim}Rules checked:${c.reset}  CLAUDE.md, CLAUDE.local.md, AGENTS.md, GEMINI.md,`,
-    `                  .cursor/rules/, .claude/rules/, .github/instructions/`,
-    `  ${c.dim}MCPs checked:${c.reset}   .mcp.json, .cursor/mcp.json, .vscode/mcp.json`
+    `  ${c.dim}Rules checked:${c.reset}  CLAUDE.md, AGENTS.md, AGENTS.override.md, GEMINI.md,`,
+    `                  .clinerules, .cursor/rules/, .claude/rules/,`,
+    `                  .github/instructions/*.instructions.md`,
+    `  ${c.dim}MCPs checked:${c.reset}   .mcp.json, .cursor/mcp.json, .vscode/mcp.json,`,
+    `                  .gemini/settings.json`
   ];
 
   if (data.includeGlobal) {
-    lines.push(`                  ~/.claude.json, ~/.cursor/mcp.json, claude_desktop`);
+    lines.push(`                  ~/.claude.json, ~/.cursor/mcp.json, claude_desktop,`);
+    lines.push(`                  ~/.gemini/settings.json, Code/User/mcp.json`);
   } else {
     lines.push(`  ${c.dim}Scope:${c.reset}          --no-global active (user-wide configs skipped)`);
   }

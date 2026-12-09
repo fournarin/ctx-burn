@@ -51,6 +51,28 @@ function readFileSafe(filePath: string): string | null {
   return null;
 }
 
+function safeHomedir(): string {
+  try {
+    const h = os.homedir();
+    if (h) return h;
+  } catch {}
+  return process.env.HOME || process.env.USERPROFILE || "";
+}
+
+function normalizePathForMatch(input: string, caseInsensitive = process.platform === "win32"): string {
+  let p = input.trim().replace(/\\/g, "/");
+  if (p.startsWith("//")) {
+    p = "//" + p.slice(2).replace(/\/+/g, "/");
+  } else {
+    p = p.replace(/\/+/g, "/");
+  }
+  p = p.replace(/^([A-Za-z]):/, (_, drive: string) => `${drive.toLowerCase()}:`);
+  if (p.length > 1 && !/^[a-z]:\/$/.test(p)) {
+    p = p.replace(/\/+$/, "");
+  }
+  return caseInsensitive ? p.toLowerCase() : p;
+}
+
 function safeRealpath(targetPath: string): string {
   try {
     return fs.realpathSync(targetPath);
@@ -246,19 +268,21 @@ function scanRuleDirectory(
 
 /** Scan project and optional global AI instruction files and recursive rule directories. */
 export function scanInstructionFiles(cwd: string, includeGlobal = true): RuleScanResult {
-  const home = os.homedir();
+  const home = safeHomedir();
   const candidates: Array<{ path: string; label: string; scope: "project" | "global" }> = [
     { path: path.join(cwd, "CLAUDE.md"), label: "CLAUDE.md", scope: "project" },
     { path: path.join(cwd, "CLAUDE.local.md"), label: "CLAUDE.local.md", scope: "project" },
     { path: path.join(cwd, ".claude", "CLAUDE.md"), label: ".claude/CLAUDE.md", scope: "project" },
     { path: path.join(cwd, "AGENTS.md"), label: "AGENTS.md", scope: "project" },
+    { path: path.join(cwd, "AGENTS.override.md"), label: "AGENTS.override.md", scope: "project" },
     { path: path.join(cwd, "GEMINI.md"), label: "GEMINI.md", scope: "project" },
+    { path: path.join(cwd, ".clinerules"), label: ".clinerules", scope: "project" },
     { path: path.join(cwd, ".cursorrules"), label: ".cursorrules", scope: "project" },
     { path: path.join(cwd, ".windsurfrules"), label: ".windsurfrules", scope: "project" },
     { path: path.join(cwd, ".github", "copilot-instructions.md"), label: ".github/copilot-instructions.md", scope: "project" }
   ];
 
-  if (includeGlobal) {
+  if (includeGlobal && home) {
     candidates.push({ path: path.join(home, ".claude", "CLAUDE.md"), label: "~/.claude/CLAUDE.md", scope: "global" });
   }
 
@@ -266,12 +290,12 @@ export function scanInstructionFiles(cwd: string, includeGlobal = true): RuleSca
   const seenPaths = new Set<string>();
 
   for (const item of candidates) {
-    const resolved = safeRealpath(item.path);
-    if (seenPaths.has(resolved)) continue;
+    const resolvedKey = normalizePathForMatch(safeRealpath(item.path));
+    if (seenPaths.has(resolvedKey)) continue;
 
     const content = readFileSafe(item.path);
     if (content !== null) {
-      seenPaths.add(resolved);
+      seenPaths.add(resolvedKey);
       rules.push({
         label: item.label,
         scope: item.scope,
@@ -284,7 +308,8 @@ export function scanInstructionFiles(cwd: string, includeGlobal = true): RuleSca
   const dirScans = [
     scanRuleDirectory(path.join(cwd, ".cursor", "rules"), ".cursor/rules/", [".md", ".mdc"], true),
     scanRuleDirectory(path.join(cwd, ".claude", "rules"), ".claude/rules/", [".md"], false),
-    scanRuleDirectory(path.join(cwd, ".github", "instructions"), ".github/instructions/", [".md"], false)
+    scanRuleDirectory(path.join(cwd, ".clinerules"), ".clinerules/", [".md"], false),
+    scanRuleDirectory(path.join(cwd, ".github", "instructions"), ".github/instructions/", [".instructions.md"], false)
   ];
 
   let conditionalCount = 0;
@@ -425,6 +450,7 @@ function collectServerMap(
     } else {
       const urlCandidate =
         (typeof cfg.url === "string" && cfg.url.trim()) ||
+        (typeof cfg.httpUrl === "string" && cfg.httpUrl.trim()) ||
         (typeof cfg.serverUrl === "string" && cfg.serverUrl.trim()) ||
         "";
       if (urlCandidate) {
@@ -445,21 +471,52 @@ function resolveClaudeProjectEntry(obj: Record<string, unknown>, cwd: string): R
   if (!obj.projects || typeof obj.projects !== "object" || Array.isArray(obj.projects)) return null;
   const projects = obj.projects as Record<string, unknown>;
   const resolvedCwd = safeRealpath(cwd);
-  const key = Object.hasOwn(projects, cwd)
+
+  const directKey = Object.hasOwn(projects, cwd)
     ? cwd
     : Object.hasOwn(projects, resolvedCwd)
       ? resolvedCwd
       : null;
-  const entry = key ? projects[key] : undefined;
-  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
-  return entry as Record<string, unknown>;
+  if (directKey) {
+    const entry = projects[directKey];
+    return entry && typeof entry === "object" && !Array.isArray(entry)
+      ? (entry as Record<string, unknown>)
+      : null;
+  }
+
+  const targetNorms = new Set([
+    normalizePathForMatch(cwd),
+    normalizePathForMatch(resolvedCwd)
+  ]);
+
+  for (const [k, entry] of Object.entries(projects)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    if (targetNorms.has(normalizePathForMatch(k))) {
+      return entry as Record<string, unknown>;
+    }
+  }
+  return null;
+}
+
+type ServerMapKey = "mcpServers" | "servers";
+
+function collectConfiguredServerMaps(
+  parsed: Record<string, unknown>,
+  label: string,
+  scope: "project" | "global",
+  keys: readonly ServerMapKey[],
+  out: McpServerConfig[]
+): void {
+  for (const key of keys) {
+    collectServerMap(parsed[key], label, scope, out);
+  }
 }
 
 /** Scan project and optional global MCP server configs with JSONC support and deduplication. */
 export function scanMcpConfigs(cwd: string, includeGlobal = true): McpServerConfig[] {
-  const home = os.homedir();
-  const claudeJsonPath = path.join(home, ".claude.json");
-  const claudeJsonRaw = readFileSafe(claudeJsonPath);
+  const home = safeHomedir();
+  const claudeJsonPath = home ? path.join(home, ".claude.json") : "";
+  const claudeJsonRaw = claudeJsonPath ? readFileSafe(claudeJsonPath) : null;
   const claudeJsonObj = claudeJsonRaw ? parseJsoncObject(claudeJsonRaw) : null;
   const claudeProjectEntry = claudeJsonObj ? resolveClaudeProjectEntry(claudeJsonObj, cwd) : null;
 
@@ -470,23 +527,33 @@ export function scanMcpConfigs(cwd: string, includeGlobal = true): McpServerConf
     }
   }
 
-  const projectConfigFiles = [
-    { path: path.join(cwd, ".mcp.json"), label: ".mcp.json", filterDisabledMcpjson: true },
-    { path: path.join(cwd, ".cursor", "mcp.json"), label: ".cursor/mcp.json", filterDisabledMcpjson: false },
-    { path: path.join(cwd, ".vscode", "mcp.json"), label: ".vscode/mcp.json", filterDisabledMcpjson: false }
+  const projectConfigFiles: Array<{
+    path: string;
+    label: string;
+    filterDisabledMcpjson: boolean;
+    keys: readonly ServerMapKey[];
+  }> = [
+    { path: path.join(cwd, ".mcp.json"), label: ".mcp.json", filterDisabledMcpjson: true, keys: ["mcpServers", "servers"] },
+    { path: path.join(cwd, ".cursor", "mcp.json"), label: ".cursor/mcp.json", filterDisabledMcpjson: false, keys: ["mcpServers", "servers"] },
+    { path: path.join(cwd, ".vscode", "mcp.json"), label: ".vscode/mcp.json", filterDisabledMcpjson: false, keys: ["mcpServers", "servers"] },
+    { path: path.join(cwd, ".gemini", "settings.json"), label: ".gemini/settings.json", filterDisabledMcpjson: false, keys: ["mcpServers"] }
   ];
 
   const candidateServers: McpServerConfig[] = [];
+  const seenConfigPaths = new Set<string>();
 
   for (const cfg of projectConfigFiles) {
+    const resolvedKey = normalizePathForMatch(safeRealpath(cfg.path));
+    if (seenConfigPaths.has(resolvedKey)) continue;
+
     const raw = readFileSafe(cfg.path);
     if (!raw) continue;
     const parsed = parseJsoncObject(raw);
     if (!parsed) continue;
+    seenConfigPaths.add(resolvedKey);
 
     const localBatch: McpServerConfig[] = [];
-    collectServerMap(parsed.mcpServers, cfg.label, "project", localBatch);
-    collectServerMap(parsed.servers, cfg.label, "project", localBatch);
+    collectConfiguredServerMaps(parsed, cfg.label, "project", cfg.keys, localBatch);
 
     for (const srv of localBatch) {
       if (cfg.filterDisabledMcpjson && disabledMcpjson.has(srv.name)) continue;
@@ -495,38 +562,55 @@ export function scanMcpConfigs(cwd: string, includeGlobal = true): McpServerConf
   }
 
   if (claudeProjectEntry) {
-    collectServerMap(claudeProjectEntry.mcpServers, "~/.claude.json (project)", "project", candidateServers);
-    collectServerMap(claudeProjectEntry.servers, "~/.claude.json (project)", "project", candidateServers);
+    collectConfiguredServerMaps(claudeProjectEntry, "~/.claude.json (project)", "project", ["mcpServers", "servers"], candidateServers);
   }
 
-  if (includeGlobal) {
+  if (includeGlobal && home) {
     if (claudeJsonObj) {
-      collectServerMap(claudeJsonObj.mcpServers, "~/.claude.json", "global", candidateServers);
-      collectServerMap(claudeJsonObj.servers, "~/.claude.json", "global", candidateServers);
+      collectConfiguredServerMaps(claudeJsonObj, "~/.claude.json", "global", ["mcpServers", "servers"], candidateServers);
     }
 
-    const globalFiles = [
-      { path: path.join(home, ".cursor", "mcp.json"), label: "~/.cursor/mcp.json" },
-      { path: path.join(home, ".codeium", "windsurf", "mcp_config.json"), label: "~/.codeium/windsurf/mcp_config.json" },
-      { path: path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json"), label: "claude_desktop_config.json" },
-      { path: path.join(home, ".config", "Claude", "claude_desktop_config.json"), label: "claude_desktop_config.json" }
+    const globalFiles: Array<{
+      path: string;
+      label: string;
+      keys: readonly ServerMapKey[];
+    }> = [
+      { path: path.join(home, ".cursor", "mcp.json"), label: "~/.cursor/mcp.json", keys: ["mcpServers", "servers"] },
+      { path: path.join(home, ".codeium", "windsurf", "mcp_config.json"), label: "~/.codeium/windsurf/mcp_config.json", keys: ["mcpServers", "servers"] },
+      { path: path.join(home, ".gemini", "settings.json"), label: "~/.gemini/settings.json", keys: ["mcpServers"] },
+      { path: path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json"), label: "claude_desktop_config.json", keys: ["mcpServers", "servers"] },
+      { path: path.join(home, ".config", "Claude", "claude_desktop_config.json"), label: "claude_desktop_config.json", keys: ["mcpServers", "servers"] },
+      { path: path.join(home, "Library", "Application Support", "Code", "User", "mcp.json"), label: "Code/User/mcp.json", keys: ["mcpServers", "servers"] },
+      { path: path.join(home, ".config", "Code", "User", "mcp.json"), label: "Code/User/mcp.json", keys: ["mcpServers", "servers"] }
     ];
+
+    const xdgConfigHome = process.env.XDG_CONFIG_HOME?.trim();
+    if (xdgConfigHome) {
+      globalFiles.push(
+        { path: path.join(xdgConfigHome, "Claude", "claude_desktop_config.json"), label: "claude_desktop_config.json", keys: ["mcpServers", "servers"] },
+        { path: path.join(xdgConfigHome, "Code", "User", "mcp.json"), label: "Code/User/mcp.json", keys: ["mcpServers", "servers"] }
+      );
+    }
 
     const appData = process.env.APPDATA || (process.platform === "win32" ? path.join(home, "AppData", "Roaming") : "");
     if (appData) {
-      globalFiles.push({
-        path: path.join(appData, "Claude", "claude_desktop_config.json"),
-        label: "claude_desktop_config.json"
-      });
+      globalFiles.push(
+        { path: path.join(appData, "Claude", "claude_desktop_config.json"), label: "claude_desktop_config.json", keys: ["mcpServers", "servers"] },
+        { path: path.join(appData, "Code", "User", "mcp.json"), label: "Code/User/mcp.json", keys: ["mcpServers", "servers"] }
+      );
     }
 
     for (const cfg of globalFiles) {
+      const resolvedKey = normalizePathForMatch(safeRealpath(cfg.path));
+      if (seenConfigPaths.has(resolvedKey)) continue;
+
       const raw = readFileSafe(cfg.path);
       if (!raw) continue;
       const parsed = parseJsoncObject(raw);
       if (!parsed) continue;
-      collectServerMap(parsed.mcpServers, cfg.label, "global", candidateServers);
-      collectServerMap(parsed.servers, cfg.label, "global", candidateServers);
+      seenConfigPaths.add(resolvedKey);
+
+      collectConfiguredServerMaps(parsed, cfg.label, "global", cfg.keys, candidateServers);
     }
   }
 

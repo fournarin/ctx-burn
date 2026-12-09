@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { ChildProcessByStdio, spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import { McpServerConfig, countTokens } from "./scanner.js";
@@ -84,6 +86,130 @@ function safeWriteJsonLine(stream: Writable, payload: unknown): boolean {
   }
 }
 
+function getEnvValueCaseInsensitive(env: Record<string, string | undefined>, name: string): string {
+  if (typeof env[name] === "string") return env[name]!;
+  const upper = name.toUpperCase();
+  for (const [k, v] of Object.entries(env)) {
+    if (k.toUpperCase() === upper && typeof v === "string") return v;
+  }
+  return "";
+}
+
+function mergeChildEnv(
+  base: NodeJS.ProcessEnv,
+  overrides?: Record<string, string>
+): Record<string, string | undefined> {
+  const merged: Record<string, string | undefined> = { ...base };
+  if (!overrides) return merged;
+
+  if (process.platform === "win32") {
+    const existingKeys = new Map<string, string>();
+    for (const k of Object.keys(merged)) {
+      existingKeys.set(k.toUpperCase(), k);
+    }
+    for (const [k, v] of Object.entries(overrides)) {
+      const existingKey = existingKeys.get(k.toUpperCase());
+      if (existingKey && existingKey !== k) {
+        delete merged[existingKey];
+      }
+      merged[k] = v;
+      existingKeys.set(k.toUpperCase(), k);
+    }
+  } else {
+    Object.assign(merged, overrides);
+  }
+  return merged;
+}
+
+function isExistingFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function resolveWindowsCommand(command: string, env: Record<string, string | undefined>): string {
+  const trimmed = command.trim();
+  const hasSeparator = trimmed.includes("/") || trimmed.includes("\\") || /^[A-Za-z]:/.test(trimmed);
+  const pathExtsRaw = getEnvValueCaseInsensitive(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD";
+  const pathExts = pathExtsRaw
+    .split(";")
+    .map((e) => e.trim())
+    .filter(Boolean);
+  const hasExt = path.extname(trimmed).length > 0;
+
+  if (hasSeparator) {
+    if (hasExt && isExistingFile(trimmed)) return trimmed;
+    if (!hasExt) {
+      for (const ext of pathExts) {
+        const candidate = `${trimmed}${ext}`;
+        if (isExistingFile(candidate)) return candidate;
+      }
+    }
+    if (isExistingFile(trimmed)) return trimmed;
+    return trimmed;
+  }
+
+  const pathDirs = getEnvValueCaseInsensitive(env, "PATH")
+    .split(path.delimiter)
+    .map((d) => d.trim().replace(/^"(.*)"$/, "$1"))
+    .filter(Boolean);
+
+  for (const dir of pathDirs) {
+    const base = path.join(dir, trimmed);
+    if (hasExt && isExistingFile(base)) return base;
+    for (const ext of pathExts) {
+      const candidate = `${base}${ext}`;
+      if (isExistingFile(candidate)) return candidate;
+    }
+  }
+
+  return trimmed;
+}
+
+function escapeCmdArgForBatch(arg: string): string {
+  let escaped = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1");
+  escaped = `"${escaped}"`;
+  const escapeMeta = (s: string) => s.replace(/[()%!^"<>&|]/g, "^$&");
+  return escapeMeta(escapeMeta(escaped));
+}
+
+interface SpawnSpec {
+  file: string;
+  args: string[];
+  windowsVerbatimArguments: boolean;
+}
+
+function buildSpawnSpec(
+  command: string,
+  args: string[],
+  env: Record<string, string | undefined>
+): SpawnSpec | null {
+  if (process.platform !== "win32") {
+    return { file: command, args, windowsVerbatimArguments: false };
+  }
+
+  const resolved = resolveWindowsCommand(command, env);
+  if (!/\.(cmd|bat)$/i.test(resolved)) {
+    return { file: resolved, args, windowsVerbatimArguments: false };
+  }
+
+  // Reject characters that cannot be safely neutralized when invoking cmd.exe /c for .cmd/.bat shims.
+  if (/[\0\r\n"%]/.test(resolved) || args.some((a) => /[\0\r\n]/.test(a))) {
+    return null;
+  }
+
+  const escapedArgs = args.map(escapeCmdArgForBatch);
+  const inner = escapedArgs.length > 0 ? `"${resolved}" ${escapedArgs.join(" ")}` : `"${resolved}"`;
+  const comspec = getEnvValueCaseInsensitive(env, "ComSpec") || "cmd.exe";
+  return {
+    file: comspec,
+    args: ["/d", "/s", "/c", `"${inner}"`],
+    windowsVerbatimArguments: true
+  };
+}
+
 function sendSignalToTree(
   child: ChildProcessByStdio<Writable, Readable, null>,
   detachedGroup: boolean,
@@ -116,6 +242,59 @@ function cleanupChildProcess(
       child.unref();
     } catch {}
     return Promise.resolve();
+  }
+
+  if (process.platform === "win32" && child.pid) {
+    return new Promise((done) => {
+      let finished = false;
+      const finishCleanup = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(fallbackTimer);
+        try {
+          child.unref();
+        } catch {}
+        done();
+      };
+
+      child.once("exit", finishCleanup);
+
+      try {
+        const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+          stdio: "ignore",
+          windowsHide: true
+        });
+        killer.unref();
+        killer.on("error", () => {
+          try {
+            child.kill("SIGKILL");
+          } catch {}
+          finishCleanup();
+        });
+        killer.on("exit", () => {
+          if (child.exitCode === null && child.signalCode === null) {
+            try {
+              child.kill("SIGKILL");
+            } catch {}
+          }
+          finishCleanup();
+        });
+      } catch {
+        try {
+          child.kill("SIGKILL");
+        } catch {}
+        finishCleanup();
+        return;
+      }
+
+      const fallbackTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {}
+        finishCleanup();
+      }, 1500);
+      fallbackTimer.unref();
+    });
   }
 
   return new Promise((done) => {
@@ -158,13 +337,21 @@ function probeLiveStdioServer(
   return new Promise((resolve) => {
     const isWin = process.platform === "win32";
     const detachedGroup = !isWin;
+    const childEnv = mergeChildEnv(process.env, srv.env);
+    const spawnSpec = buildSpawnSpec(srv.command!, srv.args, childEnv);
+    if (!spawnSpec) {
+      resolve({ status: "error", result: null });
+      return;
+    }
+
     let child: ChildProcessByStdio<Writable, Readable, null>;
 
     try {
-      child = spawn(srv.command!, srv.args, {
-        env: { ...process.env, ...(srv.env ?? {}) },
+      child = spawn(spawnSpec.file, spawnSpec.args, {
+        env: childEnv,
         stdio: ["pipe", "pipe", "ignore"],
-        shell: isWin,
+        shell: false,
+        windowsVerbatimArguments: spawnSpec.windowsVerbatimArguments,
         detached: detachedGroup,
         windowsHide: true
       });
@@ -289,7 +476,7 @@ export async function auditMcpServers(
   servers: McpServerConfig[],
   liveProbe: boolean,
   timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
-  clientVersion = "0.1.0"
+  clientVersion = "0.1.1"
 ): Promise<McpAuditResult[]> {
   const results = await Promise.all(
     servers.map(async (srv) => {

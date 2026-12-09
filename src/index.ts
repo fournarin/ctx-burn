@@ -14,7 +14,7 @@ function readPackageVersion(): string {
       return pkg.version.trim();
     }
   } catch {}
-  return "0.1.0";
+  return "0.1.1";
 }
 
 function parseTokenSize(val: string, flagName: string): number {
@@ -189,4 +189,8 @@ async function main(): Promise<void> {
   }
 }
 
-main();
+main().catch((err: unknown) => {
+  const cErr = createPalette(process.stderr.isTTY);
+  const msg = err instanceof Error ? err.message : String(err);
+  fail(msg, cErr);
+});

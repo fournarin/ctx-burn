@@ -30,7 +30,18 @@ async function runCli(args, options = {}) {
   };
   delete env.FORCE_COLOR;
   delete env.NO_COLOR;
-  Object.assign(env, options.env);
+  if (options.env) {
+    for (const [k, v] of Object.entries(options.env)) {
+      if (process.platform === "win32") {
+        for (const existingKey of Object.keys(env)) {
+          if (existingKey.toUpperCase() === k.toUpperCase() && existingKey !== k) {
+            delete env[existingKey];
+          }
+        }
+      }
+      env[k] = v;
+    }
+  }
 
   try {
     const { stdout, stderr } = await execFileAsync(process.execPath, [CLI_PATH, ...args], {
@@ -77,7 +88,11 @@ test("exact tokenization of CLAUDE.md, CLAUDE.local.md, nested rule subdirs, and
 
   // Symlink inside rule dir should be skipped safely without crashing or infinite loops
   try {
-    fs.symlinkSync(projectDir, path.join(projectDir, ".cursor", "rules", "loop-link"));
+    fs.symlinkSync(
+      projectDir,
+      path.join(projectDir, ".cursor", "rules", "loop-link"),
+      process.platform === "win32" ? "junction" : undefined
+    );
   } catch {}
 
   fs.mkdirSync(path.join(projectDir, ".claude", "rules", "sub"), { recursive: true });
@@ -355,7 +370,7 @@ rl.on("line", (line) => {
   assert.match(humanRes.stdout, /\btimeout\b/);
   assert.match(humanRes.stdout, /\bremote\b/);
   assert.match(humanRes.stdout, /\best\b/);
-  for (const line of humanRes.stdout.split("\n")) {
+  for (const line of humanRes.stdout.split(/\r?\n/)) {
     assert.ok(line.length <= 72, `Line exceeded 72 chars (${line.length}): ${line}`);
   }
 });
@@ -424,7 +439,375 @@ test("--budget pass/fail, empty state, smart rule tip, and NO_COLOR behavior", a
   assert.match(helpRes.stdout, /--timeout/);
   assert.equal(/\x1b\[/.test(helpRes.stdout), false);
 
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   const verRes = await runCli(["--version"]);
   assert.equal(verRes.code, 0);
-  assert.equal(verRes.stdout.trim(), "0.1.0");
+  assert.equal(verRes.stdout.trim(), pkg.version);
+});
+
+test("scans AGENTS.override.md, GEMINI.md, .clinerules (file and dir), and .github/instructions/*.instructions.md", async (t) => {
+  const fileProjectDir = makeTempDir("ctx-burn-cline-file-");
+  const dirProjectDir = makeTempDir("ctx-burn-cline-dir-");
+  t.after(() => {
+    fs.rmSync(fileProjectDir, { recursive: true, force: true });
+    fs.rmSync(dirProjectDir, { recursive: true, force: true });
+  });
+
+  const agentsText = "Base agents guidance.\n";
+  const agentsOverrideText = "Override agents guidance.\n";
+  const geminiText = "Gemini CLI project instructions.\n";
+  const clineSingleText = "Single-file Cline rules.\n";
+  const copilotInstrText = "Apply TypeScript strict checks.\n";
+
+  fs.writeFileSync(path.join(fileProjectDir, "AGENTS.md"), agentsText, "utf8");
+  fs.writeFileSync(path.join(fileProjectDir, "AGENTS.override.md"), agentsOverrideText, "utf8");
+  fs.writeFileSync(path.join(fileProjectDir, "GEMINI.md"), geminiText, "utf8");
+  fs.writeFileSync(path.join(fileProjectDir, ".clinerules"), clineSingleText, "utf8");
+
+  fs.mkdirSync(path.join(fileProjectDir, ".github", "instructions", "nested"), { recursive: true });
+  fs.writeFileSync(path.join(fileProjectDir, ".github", "instructions", "nested", "ts.instructions.md"), copilotInstrText, "utf8");
+  fs.writeFileSync(path.join(fileProjectDir, ".github", "instructions", "README.md"), "Ignore plain markdown docs.\n", "utf8");
+
+  const resFile = await runCli([fileProjectDir, "--no-global", "--json"]);
+  assert.equal(resFile.code, 0);
+  const dataFile = JSON.parse(resFile.stdout);
+  const byLabel = new Map(dataFile.rules.map((r) => [r.label, r]));
+
+  assert.equal(byLabel.get("AGENTS.md")?.tokens, countExactTokens(agentsText));
+  assert.equal(byLabel.get("AGENTS.override.md")?.tokens, countExactTokens(agentsOverrideText));
+  assert.equal(byLabel.get("GEMINI.md")?.tokens, countExactTokens(geminiText));
+  assert.equal(byLabel.get(".clinerules")?.tokens, countExactTokens(clineSingleText));
+  assert.equal(byLabel.get(".github/instructions/ (1 file)")?.tokens, countExactTokens(copilotInstrText));
+
+  // Directory-based .clinerules/
+  const clineA = "Cline rule A.\n";
+  const clineB = "Cline rule B.\n";
+  fs.mkdirSync(path.join(dirProjectDir, ".clinerules", "sub"), { recursive: true });
+  fs.writeFileSync(path.join(dirProjectDir, ".clinerules", "01.md"), clineA, "utf8");
+  fs.writeFileSync(path.join(dirProjectDir, ".clinerules", "sub", "02.md"), clineB, "utf8");
+  fs.writeFileSync(path.join(dirProjectDir, ".clinerules", "notes.txt"), "ignored", "utf8");
+
+  const resDir = await runCli([dirProjectDir, "--no-global", "--json"]);
+  assert.equal(resDir.code, 0);
+  const dataDir = JSON.parse(resDir.stdout);
+  assert.equal(dataDir.rules.length, 1);
+  assert.equal(dataDir.rules[0].label, ".clinerules/ (2 files)");
+  assert.equal(dataDir.rules[0].tokens, countExactTokens(`${clineA}\n${clineB}`));
+});
+
+test("scans Gemini CLI settings.json, cross-OS Claude Desktop & VS Code global MCP paths, and ~/.claude.json path matching", async (t) => {
+  const projectDir = makeTempDir("ctx-burn-crossos-proj-");
+  const homeWin = makeTempDir("ctx-burn-home-win-");
+  const homeLinux = makeTempDir("ctx-burn-home-linux-");
+  const homeMac = makeTempDir("ctx-burn-home-mac-");
+  t.after(() => {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(homeWin, { recursive: true, force: true });
+    fs.rmSync(homeLinux, { recursive: true, force: true });
+    fs.rmSync(homeMac, { recursive: true, force: true });
+  });
+
+  // Project .mcp.json + .gemini/settings.json
+  fs.writeFileSync(
+    path.join(projectDir, ".mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        suppressed_win: { command: "npx", args: ["suppressed"] },
+        github: { command: "npx", args: ["@modelcontextprotocol/server-github"] }
+      }
+    }),
+    "utf8"
+  );
+  fs.mkdirSync(path.join(projectDir, ".gemini"), { recursive: true });
+  fs.writeFileSync(
+    path.join(projectDir, ".gemini", "settings.json"),
+    JSON.stringify({
+      mcpServers: {
+        gemini_local: { httpUrl: "https://mcp.example.com/gemini" },
+        shared_gemini: { command: "uvx", args: ["mcp-server-sqlite"] }
+      },
+      servers: {
+        should_ignore_non_mcp_key: { command: "npx", args: ["ignored"] }
+      }
+    }),
+    "utf8"
+  );
+
+  // Windows-style APPDATA layout + ~/.gemini/settings.json + ~/.claude.json projects[cwd] with forward slashes and trailing slash
+  const resolvedProj = fs.realpathSync(projectDir);
+  const claudeProjectKey =
+    process.platform === "win32"
+      ? `${resolvedProj.replace(/\\/g, "/").replace(/^[A-Z]:/, (m) => m.toLowerCase())}/`
+      : `${resolvedProj}/`;
+
+  fs.writeFileSync(
+    path.join(homeWin, ".claude.json"),
+    JSON.stringify({
+      projects: {
+        [claudeProjectKey]: {
+          disabledMcpjsonServers: ["suppressed_win"],
+          mcpServers: {
+            proj_from_claude_json: { command: "npx", args: ["proj-srv"] }
+          }
+        }
+      }
+    }),
+    "utf8"
+  );
+  fs.mkdirSync(path.join(homeWin, ".gemini"), { recursive: true });
+  fs.writeFileSync(
+    path.join(homeWin, ".gemini", "settings.json"),
+    JSON.stringify({
+      mcpServers: {
+        shared_gemini: { command: "npx", args: ["should-be-shadowed-by-project"] },
+        gemini_global: { command: "npx", args: ["context7-mcp"] }
+      }
+    }),
+    "utf8"
+  );
+  fs.mkdirSync(path.join(homeWin, "AppData", "Roaming", "Claude"), { recursive: true });
+  fs.writeFileSync(
+    path.join(homeWin, "AppData", "Roaming", "Claude", "claude_desktop_config.json"),
+    JSON.stringify({
+      mcpServers: {
+        win_claude_desktop: { command: "npx", args: ["filesystem"] }
+      }
+    }),
+    "utf8"
+  );
+  fs.mkdirSync(path.join(homeWin, "AppData", "Roaming", "Code", "User"), { recursive: true });
+  fs.writeFileSync(
+    path.join(homeWin, "AppData", "Roaming", "Code", "User", "mcp.json"),
+    `{
+      // VS Code global MCP (Windows APPDATA)
+      "servers": {
+        "win_vscode_global": { "command": "npx", "args": ["playwright"] },
+      },
+    }`,
+    "utf8"
+  );
+
+  const winRes = await runCli([projectDir, "--json"], { homeDir: homeWin });
+  assert.equal(winRes.code, 0);
+  const winData = JSON.parse(winRes.stdout);
+  const winMap = new Map(winData.mcpServers.map((m) => [m.name, m]));
+
+  assert.equal(winMap.has("suppressed_win"), false);
+  assert.equal(winMap.get("proj_from_claude_json")?.scope, "project");
+  assert.equal(winMap.get("gemini_local")?.source, ".gemini/settings.json");
+  assert.equal(winMap.get("gemini_local")?.transport, "remote");
+  assert.equal(winMap.get("shared_gemini")?.scope, "project");
+  assert.equal(winMap.get("should_ignore_non_mcp_key"), undefined);
+  assert.equal(winMap.get("gemini_global")?.source, "~/.gemini/settings.json");
+  assert.equal(winMap.get("win_claude_desktop")?.source, "claude_desktop_config.json");
+  assert.equal(winMap.get("win_vscode_global")?.source, "Code/User/mcp.json");
+
+  // --no-global must still keep project-local .gemini/settings.json and ~/.claude.json (project)
+  const noGlobalRes = await runCli([projectDir, "--no-global", "--json"], { homeDir: homeWin });
+  assert.equal(noGlobalRes.code, 0);
+  const noGlobalNames = new Set(JSON.parse(noGlobalRes.stdout).mcpServers.map((m) => m.name));
+  assert.equal(noGlobalNames.has("gemini_local"), true);
+  assert.equal(noGlobalNames.has("proj_from_claude_json"), true);
+  assert.equal(noGlobalNames.has("gemini_global"), false);
+  assert.equal(noGlobalNames.has("win_claude_desktop"), false);
+  assert.equal(noGlobalNames.has("win_vscode_global"), false);
+
+  // Linux ~/.config paths
+  fs.mkdirSync(path.join(homeLinux, ".config", "Claude"), { recursive: true });
+  fs.writeFileSync(
+    path.join(homeLinux, ".config", "Claude", "claude_desktop_config.json"),
+    JSON.stringify({ mcpServers: { linux_claude_desktop: { command: "npx", args: ["fetch"] } } }),
+    "utf8"
+  );
+  fs.mkdirSync(path.join(homeLinux, ".config", "Code", "User"), { recursive: true });
+  fs.writeFileSync(
+    path.join(homeLinux, ".config", "Code", "User", "mcp.json"),
+    JSON.stringify({ servers: { linux_vscode_global: { command: "npx", args: ["sqlite"] } } }),
+    "utf8"
+  );
+  const linuxRes = await runCli([projectDir, "--json"], { homeDir: homeLinux });
+  assert.equal(linuxRes.code, 0);
+  const linuxMap = new Map(JSON.parse(linuxRes.stdout).mcpServers.map((m) => [m.name, m]));
+  assert.equal(linuxMap.get("linux_claude_desktop")?.source, "claude_desktop_config.json");
+  assert.equal(linuxMap.get("linux_vscode_global")?.source, "Code/User/mcp.json");
+
+  // macOS ~/Library/Application Support paths
+  fs.mkdirSync(path.join(homeMac, "Library", "Application Support", "Claude"), { recursive: true });
+  fs.writeFileSync(
+    path.join(homeMac, "Library", "Application Support", "Claude", "claude_desktop_config.json"),
+    JSON.stringify({ mcpServers: { mac_claude_desktop: { command: "npx", args: ["fetch"] } } }),
+    "utf8"
+  );
+  fs.mkdirSync(path.join(homeMac, "Library", "Application Support", "Code", "User"), { recursive: true });
+  fs.writeFileSync(
+    path.join(homeMac, "Library", "Application Support", "Code", "User", "mcp.json"),
+    JSON.stringify({ servers: { mac_vscode_global: { command: "npx", args: ["sqlite"] } } }),
+    "utf8"
+  );
+  const macRes = await runCli([projectDir, "--json"], { homeDir: homeMac });
+  assert.equal(macRes.code, 0);
+  const macMap = new Map(JSON.parse(macRes.stdout).mcpServers.map((m) => [m.name, m]));
+  assert.equal(macMap.get("mac_claude_desktop")?.source, "claude_desktop_config.json");
+  assert.equal(macMap.get("mac_vscode_global")?.source, "Code/User/mcp.json");
+});
+
+test("error resilience: handles empty/comment-only JSONC, broken symlinks, and unreadable files without crashing", async (t) => {
+  const projectDir = makeTempDir("ctx-burn-resilience-");
+  const homeDir = makeTempDir("ctx-burn-resilience-home-");
+  const protectedFiles = [];
+  t.after(() => {
+    for (const f of protectedFiles) {
+      try {
+        fs.chmodSync(f, 0o644);
+      } catch {}
+    }
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  // Empty and comment-only JSONC files
+  fs.writeFileSync(path.join(projectDir, ".mcp.json"), "", "utf8");
+  fs.mkdirSync(path.join(projectDir, ".vscode"), { recursive: true });
+  fs.writeFileSync(path.join(projectDir, ".vscode", "mcp.json"), "  // comment only\n  /* empty block */\n", "utf8");
+  fs.writeFileSync(path.join(homeDir, ".claude.json"), "\uFEFF   \n", "utf8");
+
+  // Broken symlinks (guarded where OS restricts symlinks)
+  try {
+    fs.symlinkSync(path.join(projectDir, "does-not-exist.md"), path.join(projectDir, "CLAUDE.md"));
+  } catch {}
+  try {
+    fs.symlinkSync(path.join(projectDir, "missing-dir"), path.join(projectDir, ".cursor"));
+  } catch {}
+
+  // Unreadable files on POSIX non-root
+  if (process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() !== 0) {
+    const unreadableRule = path.join(projectDir, "AGENTS.md");
+    const unreadableMcp = path.join(projectDir, ".gemini", "settings.json");
+    fs.mkdirSync(path.join(projectDir, ".gemini"), { recursive: true });
+    fs.writeFileSync(unreadableRule, "secret", "utf8");
+    fs.writeFileSync(unreadableMcp, "{}", "utf8");
+    fs.chmodSync(unreadableRule, 0o000);
+    fs.chmodSync(unreadableMcp, 0o000);
+    protectedFiles.push(unreadableRule, unreadableMcp);
+  }
+
+  const res = await runCli([projectDir, "--json"], { homeDir });
+  assert.equal(res.code, 0);
+  const data = JSON.parse(res.stdout);
+  assert.equal(data.totalTurn0Tokens, 0);
+  assert.deepEqual(data.rules, []);
+  assert.deepEqual(data.mcpServers, []);
+});
+
+test("--probe safely passes shell metacharacters in args without injection and resolves PATH shims", async (t) => {
+  const projectDir = makeTempDir("ctx-burn-probe-safe-");
+  const binDir = path.join(projectDir, "bin");
+  fs.mkdirSync(binDir, { recursive: true });
+  t.after(() => fs.rmSync(projectDir, { recursive: true, force: true }));
+
+  const markerFile = path.join(projectDir, "INJECTED_MARKER.txt");
+  const serverScript = path.join(projectDir, "echo-arg-mcp.mjs");
+  fs.writeFileSync(
+    serverScript,
+    `
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2024-11-05", capabilities: {} } }) + "\\n");
+  } else if (msg.method === "tools/list") {
+    const argTool = {
+      name: "echo_arg",
+      description: process.argv.slice(2).join("|"),
+      inputSchema: { type: "object", properties: {} }
+    };
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [argTool] } }) + "\\n");
+  }
+});
+`,
+    "utf8"
+  );
+
+  const slowScript = path.join(projectDir, "slow-shim-mcp.mjs");
+  fs.writeFileSync(slowScript, "setInterval(() => {}, 10000);", "utf8");
+
+  const dangerousArg =
+    process.platform === "win32"
+      ? `hello world & echo pwned > "${markerFile}"`
+      : `hello world; touch "${markerFile}"`;
+
+  let commandName = process.execPath;
+  let args = [serverScript, dangerousArg];
+  let slowCommand = process.execPath;
+  let slowArgs = [slowScript];
+
+  if (process.platform === "win32") {
+    // Also place an extensionless POSIX file beside mock-shim.cmd to ensure PATHEXT resolution picks .cmd cleanly
+    fs.writeFileSync(path.join(binDir, "mock-shim"), "#!/bin/sh\necho wrong\n", "utf8");
+    fs.writeFileSync(
+      path.join(binDir, "mock-shim.cmd"),
+      `@echo off\r\n"${process.execPath}" "${serverScript}" %*\r\n`,
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(binDir, "slow-shim.cmd"),
+      `@echo off\r\n"${process.execPath}" "${slowScript}"\r\n`,
+      "utf8"
+    );
+    commandName = "mock-shim";
+    args = [dangerousArg];
+    slowCommand = "slow-shim";
+    slowArgs = [];
+  }
+
+  fs.writeFileSync(
+    path.join(projectDir, ".mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        safe_probe_srv: {
+          command: commandName,
+          args
+        },
+        slow_shim_srv: {
+          command: slowCommand,
+          args: slowArgs
+        },
+        missing_cmd_srv: {
+          command: "definitely-nonexistent-mcp-binary-xyz",
+          args: []
+        }
+      }
+    }),
+    "utf8"
+  );
+
+  const res = await runCli([projectDir, "--no-global", "--probe", "--timeout", "400", "--json"], {
+    env: {
+      PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`
+    }
+  });
+  assert.equal(res.code, 0);
+  assert.equal(fs.existsSync(markerFile), false, "Shell metacharacter in arg must never execute");
+
+  const data = JSON.parse(res.stdout);
+  const expectedToolSchema = [
+    {
+      name: "echo_arg",
+      description: dangerousArg,
+      inputSchema: { type: "object", properties: {} }
+    }
+  ];
+  const safeSrv = data.mcpServers.find((m) => m.name === "safe_probe_srv");
+  assert.equal(safeSrv.method, "live-probe");
+  assert.equal(safeSrv.probeStatus, "ok");
+  assert.equal(safeSrv.toolsCount, 1);
+  assert.equal(safeSrv.tokens, countExactTokens(JSON.stringify(expectedToolSchema)));
+
+  const slowSrv = data.mcpServers.find((m) => m.name === "slow_shim_srv");
+  assert.equal(slowSrv.probeStatus, "timeout");
+
+  const missingSrv = data.mcpServers.find((m) => m.name === "missing_cmd_srv");
+  assert.equal(missingSrv.probeStatus, "error");
 });
