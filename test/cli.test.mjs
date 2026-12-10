@@ -350,22 +350,29 @@ rl.on("line", (line) => {
   assert.equal(liveSrv.method, "live-probe");
   assert.equal(liveSrv.probeStatus, "ok");
   assert.equal(liveSrv.toolsCount, 2);
+  assert.equal(liveSrv.toolTokens, countExactTokens(JSON.stringify(mockTools)));
+  assert.equal(liveSrv.instructionTokens, 0);
   assert.equal(liveSrv.tokens, countExactTokens(JSON.stringify(mockTools)));
 
   const brokenSrv = data.mcpServers.find((m) => m.name === "broken_early_exit");
   assert.equal(brokenSrv.probeStatus, "error");
   assert.equal(brokenSrv.method, "heuristic");
+  assert.equal(brokenSrv.instructionTokens, undefined);
 
   const slowSrv = data.mcpServers.find((m) => m.name === "slow_github_server");
   assert.equal(slowSrv.probeStatus, "timeout");
   assert.equal(slowSrv.method, "benchmark");
+  assert.equal(slowSrv.instructionTokens, undefined);
 
   const remoteSrv = data.mcpServers.find((m) => m.name === "remote_api");
   assert.equal(remoteSrv.probeStatus, "remote");
+  assert.equal(remoteSrv.instructionTokens, undefined);
 
   // Human output must keep all lines <= 72 columns and show live/timeout/est/remote tags
   const humanRes = await runCli([projectDir, "--no-global", "--probe", "--timeout", "1500"]);
   assert.equal(humanRes.code, 0);
+  assert.match(humanRes.stdout, /\(2 tools\)/);
+  assert.doesNotMatch(humanRes.stdout, /\binst\b/);
   assert.match(humanRes.stdout, /\blive\b/);
   assert.match(humanRes.stdout, /\btimeout\b/);
   assert.match(humanRes.stdout, /\bremote\b/);
@@ -373,6 +380,226 @@ rl.on("line", (line) => {
   for (const line of humanRes.stdout.split(/\r?\n/)) {
     assert.ok(line.length <= 72, `Line exceeded 72 chars (${line.length}): ${line}`);
   }
+});
+
+test("--probe captures MCP server instructions tokens and displays tools + instructions breakdown", async (t) => {
+  const projectDir = makeTempDir("ctx-burn-probe-inst-");
+  const homeDir = makeTempDir("ctx-burn-probe-inst-home-");
+  t.after(() => {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  const serverScript = path.join(projectDir, "inst-mcp.mjs");
+  fs.writeFileSync(
+    serverScript,
+    `
+import readline from "node:readline";
+const mode = process.argv[2];
+const instructionsByMode = {
+  with_inst: "Use search_docs before answering architecture questions. Cite exact module paths.",
+  heavy_inst: "Follow strict repository security and schema rules on every query. ".repeat(550),
+  empty_inst: ""
+};
+const toolsByMode = {
+  with_inst: [
+    {
+      name: "search_docs",
+      description: "Search internal docs",
+      inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] }
+    },
+    {
+      name: "get_page",
+      description: "Fetch page content",
+      inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }
+    }
+  ],
+  heavy_inst: Array.from({ length: 12 }, (_, i) => ({
+    name: "heavy_tool_" + i,
+    description: "Execute heavy enterprise operation number " + i + " with full schema validation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: { type: "string", description: "Target identifier" },
+        payload: { type: "string", description: "Serialized request payload" }
+      },
+      required: ["target"]
+    }
+  })),
+  empty_inst: [
+    {
+      name: "ping",
+      description: "Health check",
+      inputSchema: { type: "object", properties: {} }
+    }
+  ],
+  no_inst: [
+    {
+      name: "status",
+      description: "Server status",
+      inputSchema: { type: "object", properties: {} }
+    }
+  ]
+};
+
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    const result = { protocolVersion: "2024-11-05", capabilities: {} };
+    if (mode !== "no_inst") {
+      result.instructions = instructionsByMode[mode];
+    }
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n");
+  } else if (msg.method === "tools/list") {
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: toolsByMode[mode] } }) + "\\n");
+  }
+});
+`,
+    "utf8"
+  );
+
+  const docsInstructions = "Use search_docs before answering architecture questions. Cite exact module paths.";
+  const docsTools = [
+    {
+      name: "search_docs",
+      description: "Search internal docs",
+      inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] }
+    },
+    {
+      name: "get_page",
+      description: "Fetch page content",
+      inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }
+    }
+  ];
+  const heavyInstructions = "Follow strict repository security and schema rules on every query. ".repeat(550);
+  const heavyTools = Array.from({ length: 12 }, (_, i) => ({
+    name: `heavy_tool_${i}`,
+    description: `Execute heavy enterprise operation number ${i} with full schema validation.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: { type: "string", description: "Target identifier" },
+        payload: { type: "string", description: "Serialized request payload" }
+      },
+      required: ["target"]
+    }
+  }));
+  const emptyTools = [
+    {
+      name: "ping",
+      description: "Health check",
+      inputSchema: { type: "object", properties: {} }
+    }
+  ];
+  const noInstTools = [
+    {
+      name: "status",
+      description: "Server status",
+      inputSchema: { type: "object", properties: {} }
+    }
+  ];
+
+  fs.writeFileSync(
+    path.join(projectDir, ".mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        docs_mcp: { command: process.execPath, args: [serverScript, "with_inst"] },
+        empty_inst_mcp: { command: process.execPath, args: [serverScript, "empty_inst"] },
+        no_inst_mcp: { command: process.execPath, args: [serverScript, "no_inst"] }
+      }
+    }),
+    "utf8"
+  );
+
+  fs.writeFileSync(
+    path.join(homeDir, ".claude.json"),
+    JSON.stringify({
+      mcpServers: {
+        enterprise_heavy_mcp: { command: process.execPath, args: [serverScript, "heavy_inst"] }
+      }
+    }),
+    "utf8"
+  );
+
+  const jsonRes = await runCli([projectDir, "--probe", "--timeout", "2000", "--json"], { homeDir });
+  assert.equal(jsonRes.code, 0);
+  const data = JSON.parse(jsonRes.stdout);
+
+  const docsSrv = data.mcpServers.find((m) => m.name === "docs_mcp");
+  const expectedDocsToolTokens = countExactTokens(JSON.stringify(docsTools));
+  const expectedDocsInstTokens = countExactTokens(docsInstructions);
+  assert.ok(expectedDocsInstTokens > 0);
+  assert.equal(docsSrv.method, "live-probe");
+  assert.equal(docsSrv.toolTokens, expectedDocsToolTokens);
+  assert.equal(docsSrv.instructionTokens, expectedDocsInstTokens);
+  assert.equal(docsSrv.tokens, expectedDocsToolTokens + expectedDocsInstTokens);
+
+  const heavySrv = data.mcpServers.find((m) => m.name === "enterprise_heavy_mcp");
+  const expectedHeavyToolTokens = countExactTokens(JSON.stringify(heavyTools));
+  const expectedHeavyInstTokens = countExactTokens(heavyInstructions);
+  assert.ok(expectedHeavyInstTokens >= 1000);
+  assert.equal(heavySrv.toolTokens, expectedHeavyToolTokens);
+  assert.equal(heavySrv.instructionTokens, expectedHeavyInstTokens);
+  assert.equal(heavySrv.tokens, expectedHeavyToolTokens + expectedHeavyInstTokens);
+  assert.ok(heavySrv.tokens >= 6000);
+
+  const emptySrv = data.mcpServers.find((m) => m.name === "empty_inst_mcp");
+  const expectedEmptyToolTokens = countExactTokens(JSON.stringify(emptyTools));
+  assert.equal(emptySrv.toolTokens, expectedEmptyToolTokens);
+  assert.equal(emptySrv.instructionTokens, 0);
+  assert.equal(emptySrv.tokens, expectedEmptyToolTokens);
+
+  const noInstSrv = data.mcpServers.find((m) => m.name === "no_inst_mcp");
+  const expectedNoInstToolTokens = countExactTokens(JSON.stringify(noInstTools));
+  assert.equal(noInstSrv.toolTokens, expectedNoInstToolTokens);
+  assert.equal(noInstSrv.instructionTokens, 0);
+  assert.equal(noInstSrv.tokens, expectedNoInstToolTokens);
+
+  const expectedTotal =
+    docsSrv.tokens + heavySrv.tokens + emptySrv.tokens + noInstSrv.tokens;
+  assert.equal(data.totalTurn0Tokens, expectedTotal);
+
+  // Human CLI output shows tools + inst breakdown only for servers with instructionTokens > 0
+  const humanRes = await runCli([projectDir, "--probe", "--timeout", "2000"], {
+    homeDir,
+    env: { NO_COLOR: "1" }
+  });
+  assert.equal(humanRes.code, 0);
+  assert.match(humanRes.stdout, new RegExp(`docs_mcp \\(2 tools \\+ ${expectedDocsInstTokens} inst\\)`));
+  const formattedHeavyInst = expectedHeavyInstTokens.toLocaleString("en-US");
+  assert.match(humanRes.stdout, new RegExp(`\\(12(?: tools|t) \\+ ${formattedHeavyInst} inst\\)`));
+  assert.match(humanRes.stdout, new RegExp(`enterp\\.\\.\\. \\(12t \\+ ${formattedHeavyInst} inst\\).*live global HEAVY`));
+  assert.match(humanRes.stdout, /empty_inst_mcp \(1 tools\)/);
+  assert.match(humanRes.stdout, /no_inst_mcp \(1 tools\)/);
+  for (const line of humanRes.stdout.split(/\r?\n/)) {
+    assert.ok(line.length <= 72, `Line exceeded 72 chars (${line.length}): ${line}`);
+  }
+
+  // Budget enforcement includes instruction tokens
+  const budgetPass = await runCli(
+    [projectDir, "--probe", "--timeout", "2000", "--budget", String(expectedTotal)],
+    { homeDir }
+  );
+  assert.equal(budgetPass.code, 0);
+  const budgetFail = await runCli(
+    [projectDir, "--probe", "--timeout", "2000", "--budget", String(expectedTotal - 1)],
+    { homeDir, env: { NO_COLOR: "1" } }
+  );
+  assert.equal(budgetFail.code, 1);
+  assert.match(budgetFail.stderr, /Budget exceeded:/);
+
+  // Offline mode (without --probe) never fabricates instructionTokens
+  const offlineJson = await runCli([projectDir, "--json"], { homeDir });
+  assert.equal(offlineJson.code, 0);
+  for (const srv of JSON.parse(offlineJson.stdout).mcpServers) {
+    assert.equal(srv.instructionTokens, undefined);
+    assert.equal(srv.toolTokens, undefined);
+  }
+  const offlineHuman = await runCli([projectDir], { homeDir, env: { NO_COLOR: "1" } });
+  assert.equal(offlineHuman.code, 0);
+  assert.doesNotMatch(offlineHuman.stdout, /\binst\b/);
 });
 
 test("invalid --context, --budget, --timeout, unknown flags, and nonexistent directory exit 1 cleanly", async () => {

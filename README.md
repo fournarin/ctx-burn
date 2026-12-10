@@ -30,7 +30,7 @@ npx ctx-burn ./path/to/repo
 
 - **Instruction & rule files:** Tokenized with `o200k_base` BPE via `gpt-tokenizer`, with `.cursor/rules/**/*.mdc` YAML frontmatter parsed so conditional/glob-scoped rules are reported separately as skipped instead of inflating Turn-0 counts.
 - **Unprobed MCP servers:** Offline registry estimates or heuristics, always prefixed with `~`.
-- **Live MCP probing (`--probe`):** Spawns configured `stdio` MCP servers concurrently, sends JSON-RPC `initialize` + `tools/list`, and tokenizes the live tool schemas (marked `live` without `~`, falling back to `remote`, `timeout`, or `est` when needed):
+- **Live MCP probing (`--probe`):** Spawns configured `stdio` MCP servers concurrently, sends JSON-RPC `initialize` + `tools/list`, and tokenizes both `instructions` (when returned by `initialize`) and live tool schemas, showing a `tools + inst` breakdown per server (marked `live` without `~`, falling back to `remote`, `timeout`, or `est` when needed):
 
 ```bash
 npx ctx-burn --probe
@@ -40,7 +40,7 @@ npx ctx-burn --probe
 
 - **Cross-agent pre-flight & CI gate:** Audits all configs simultaneously before opening a session—catching global MCP leaks across Cursor, Claude, VS Code, Windsurf, and Gemini—separates `.mdc` frontmatter, and runs as a CI gate (`--budget`).
 - **Offline tokenizer (~5–10% variance):** Uses `o200k_base` for 100% offline speed with zero native/multi-MB binaries (exact for GPT; ~5–10% variance on Claude and Gemini).
-- **Static/probed schema baseline:** Measures static/probed `tools/list` schemas up front—your pre-optimization baseline before dynamic or deferred tool loading in some clients.
+- **Static/probed schema baseline:** Measures static/probed `tools/list` schemas (plus `initialize` `instructions` in `--probe` mode) up front—your pre-optimization baseline before dynamic or deferred tool loading in some clients.
 
 ## What It Scans
 
@@ -60,7 +60,7 @@ npx ctx-burn --probe
 | Flag | Description | Default |
 | :--- | :--- | :--- |
 | `[dir]` | Target repository directory to audit | `.` (cwd) |
-| `-p, --probe` | Spawn `stdio` MCP servers in parallel and inspect live `tools/list` JSON-RPC schemas | `false` |
+| `-p, --probe` | Spawn `stdio` MCP servers in parallel and inspect live `initialize` `instructions` + `tools/list` schemas | `false` |
 | `-t, --timeout <ms>` | Live probe timeout per MCP server in milliseconds | `6000` |
 | `-c, --context <size>` | Model context window size (e.g. `128k`, `200k`, `1m`) | `200k` |
 | `-b, --budget <size>` | Exit with code `1` if turn-0 tokens exceed budget (for CI gates) | — |
@@ -88,7 +88,7 @@ Example GitHub Actions step:
 
 ## Privacy & Security
 
-By default, `ctx-burn` runs 100% offline on your machine with zero network calls and zero telemetry—no file contents, API keys, or environment variables ever leave your device. Only when you explicitly pass `--probe` does it spawn your configured local `stdio` MCP server commands to request `tools/list` (only run `--probe` on configs you trust).
+By default, `ctx-burn` runs 100% offline on your machine with zero network calls and zero telemetry—no file contents, API keys, or environment variables ever leave your device. Only when you explicitly pass `--probe` does it spawn your configured local `stdio` MCP server commands to run `initialize` and `tools/list` (only run `--probe` on configs you trust).
 
 ## License
 

@@ -15,6 +15,8 @@ export interface McpAuditResult {
   transport: "stdio" | "remote";
   toolsCount: number;
   tokens: number;
+  toolTokens?: number;
+  instructionTokens?: number;
   method: "live-probe" | "benchmark" | "heuristic";
   probeStatus?: ProbeStatus;
 }
@@ -362,6 +364,7 @@ function probeLiveStdioServer(
 
     let settled = false;
     let buffer = "";
+    let instructionTokens = 0;
     let exitFallbackTimer: ReturnType<typeof setTimeout> | undefined;
 
     const finish = (outcome: ProbeOutcome) => {
@@ -387,7 +390,7 @@ function probeLiveStdioServer(
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
       const msg = parsed as {
         id?: unknown;
-        result?: { tools?: unknown };
+        result?: { tools?: unknown; instructions?: unknown };
         error?: unknown;
       };
 
@@ -396,6 +399,10 @@ function probeLiveStdioServer(
           finish({ status: "error", result: null });
           return;
         }
+        instructionTokens =
+          typeof msg.result.instructions === "string" && msg.result.instructions.length > 0
+            ? countTokens(msg.result.instructions)
+            : 0;
         const okInit = safeWriteJsonLine(child.stdin, {
           jsonrpc: "2.0",
           method: "notifications/initialized"
@@ -414,6 +421,7 @@ function probeLiveStdioServer(
         }
         const tools = msg.result.tools;
         const serialized = JSON.stringify(tools);
+        const toolTokens = countTokens(serialized);
         finish({
           status: "ok",
           result: {
@@ -422,7 +430,9 @@ function probeLiveStdioServer(
             scope: srv.scope,
             transport: srv.transport,
             toolsCount: tools.length,
-            tokens: countTokens(serialized),
+            tokens: toolTokens + instructionTokens,
+            toolTokens,
+            instructionTokens,
             method: "live-probe",
             probeStatus: "ok"
           }
@@ -476,7 +486,7 @@ export async function auditMcpServers(
   servers: McpServerConfig[],
   liveProbe: boolean,
   timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
-  clientVersion = "0.1.1"
+  clientVersion = "0.1.2"
 ): Promise<McpAuditResult[]> {
   const results = await Promise.all(
     servers.map(async (srv) => {

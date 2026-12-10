@@ -73,15 +73,33 @@ function fitColumn(text: string, width: number): string {
   return text.padEnd(width);
 }
 
-function fitServerLabel(name: string, toolsCount: number, width: number): string {
-  const suffix = ` (${toolsCount} tools)`;
-  const full = `${name}${suffix}`;
-  if (full.length <= width) return full.padEnd(width);
-  if (width > suffix.length + 4) {
-    const maxNameLen = width - suffix.length - 3;
-    return `${name.slice(0, maxNameLen)}...${suffix}`;
+function fitServerLabel(
+  name: string,
+  toolsCount: number,
+  width: number,
+  instructionTokens?: number
+): string {
+  const suffixes =
+    typeof instructionTokens === "number" && instructionTokens > 0
+      ? [
+          ` (${toolsCount} tools + ${fmtNum(instructionTokens)} inst)`,
+          ` (${toolsCount}t + ${fmtNum(instructionTokens)} inst)`
+        ]
+      : [` (${toolsCount} tools)`];
+  const hasInst = suffixes.length > 1;
+
+  for (let i = 0; i < suffixes.length; i++) {
+    const suffix = suffixes[i];
+    const full = `${name}${suffix}`;
+    if (full.length <= width) return full.padEnd(width);
+    const minNameChars = hasInst && i === 0 ? 4 : 2;
+    if (width >= suffix.length + minNameChars + 3) {
+      const maxNameLen = width - suffix.length - 3;
+      return `${name.slice(0, maxNameLen)}...${suffix}`;
+    }
   }
-  return fitColumn(full, width);
+
+  return fitColumn(`${name}${suffixes[suffixes.length - 1]}`, width);
 }
 
 function getStatusBadge(ratio: number, c: Palette): { label: string; styled: string; color: string } {
@@ -303,7 +321,7 @@ export function formatReport(data: AuditReportData, c: Palette): string {
 
       const rightWidth = 1 + tokStr.length + 9 + pct.length + plainSuffix.length;
       const labelWidth = Math.max(14, Math.min(34, REPORT_WIDTH - 2 - rightWidth));
-      const label = fitServerLabel(m.name, m.toolsCount, labelWidth);
+      const label = fitServerLabel(m.name, m.toolsCount, labelWidth, m.instructionTokens);
 
       lines.push(`  ${label} ${tokStr} tokens  ${c.dim}${pct}${c.reset}${styledSuffix}`);
     }

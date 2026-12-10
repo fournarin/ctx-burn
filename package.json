@@ -1,6 +1,6 @@
 {
   "name": "ctx-burn",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Audit the turn-0 context window tax of your AI coding agents (Claude Code, Cursor, Windsurf, Copilot, Gemini CLI, Cline, MCP servers).",
   "type": "module",
   "bin": {
