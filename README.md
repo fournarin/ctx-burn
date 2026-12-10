@@ -74,6 +74,12 @@ CI budget gate:
 npx ctx-burn --no-global --budget 20k
 ```
 
+Share-ready benchmark summary:
+
+```bash
+npx ctx-burn --probe --share
+```
+
 ## Real Output You Can Act On
 
 ```text
@@ -110,6 +116,12 @@ Your report gives other developers confidence that this works in real projects.
 ## Share in 30 Seconds
 
 Use one of these quick links after you run `ctx-burn` once:
+
+First, generate a compact summary you can paste:
+
+```bash
+npx ctx-burn --probe --share
+```
 
 - [Share on X](https://twitter.com/intent/tweet?text=I%20just%20audited%20turn-0%20context%20tax%20for%20my%20AI%20coding%20setup%20with%20ctx-burn.%20Useful%20if%20you%20use%20Cursor%2FClaude%2FCopilot%2FGemini.%20%23mcp%20%23aiagents&url=https%3A%2F%2Fgithub.com%2Ffournarin%2Fctx-burn)
 - [Share on LinkedIn](https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fgithub.com%2Ffournarin%2Fctx-burn)
@@ -153,6 +165,7 @@ Want ready-to-paste post copy?
 | `-c, --context <size>` | Context window size (for example `128k`, `200k`, `1m`) | `200k` |
 | `-b, --budget <size>` | Exit `1` when turn-0 tokens exceed budget | — |
 | `--no-global` | Scan only project-local sources | `false` |
+| `--share` | Output compact benchmark summary for sharing | `false` |
 | `-j, --json` | Output machine-readable JSON | `false` |
 | `-h, --help` | Show help | — |
 | `-v, --version` | Show version | — |

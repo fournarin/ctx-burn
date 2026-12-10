@@ -132,12 +132,58 @@ ${c.bold}Options:${c.reset}
   -c, --context <size>  Model context window size, e.g. 128k, 200k, 1m (default: 200k)
   -b, --budget <size>   Exit with code 1 if turn-0 tokens exceed budget (for CI)
       --no-global       Scan only project-local rules and MCP configs
+      --share           Output a compact share-ready benchmark summary
   -j, --json            Output machine-readable JSON
   -h, --help            Show this help message
   -v, --version         Show version
 
 ${c.dim}Tokenizer: o200k_base BPE (exact for GPT; close est. for Claude/Gemini).${c.reset}
 `;
+}
+
+export function formatShareReport(data: AuditReportData): string {
+  const { contextWindow, rules, mcps } = data;
+
+  const rulesTokens = rules.reduce((sum, r) => sum + r.tokens, 0);
+  const mcpTokens = mcps.reduce((sum, m) => sum + m.tokens, 0);
+  const totalTokens = rulesTokens + mcpTokens;
+  const remainingTokens = Math.max(0, contextWindow - totalTokens);
+  const totalRatio = totalTokens / contextWindow;
+  const hasEstimatedMcp = mcps.some((m) => m.method !== "live-probe");
+  const totalPrefix = hasEstimatedMcp ? "~" : "";
+  const mcpPrefix = hasEstimatedMcp ? "~" : "";
+
+  const topMcp = mcps.slice(0, 3);
+  const topRules = rules.slice(0, 2);
+
+  const lines: string[] = [
+    "ctx-burn benchmark",
+    `- Context window: ${fmtNum(contextWindow)} tokens`,
+    `- Turn-0 tax: ${totalPrefix}${fmtNum(totalTokens)} tokens (${(totalRatio * 100).toFixed(1)}%)`,
+    `- Remaining context: ${fmtNum(remainingTokens)} tokens`,
+    `- Rules: ${fmtNum(rulesTokens)} tokens`,
+    `- MCP: ${mcpPrefix}${fmtNum(mcpTokens)} tokens`
+  ];
+
+  if (topMcp.length > 0) {
+    lines.push("- Top MCP sources:");
+    for (const m of topMcp) {
+      const prefix = m.method === "live-probe" ? "" : "~";
+      const pct = ((m.tokens / contextWindow) * 100).toFixed(1);
+      lines.push(`  - ${m.name}: ${prefix}${fmtNum(m.tokens)} (${pct}%)`);
+    }
+  }
+
+  if (topRules.length > 0) {
+    lines.push("- Top rule files:");
+    for (const r of topRules) {
+      const pct = ((r.tokens / contextWindow) * 100).toFixed(1);
+      lines.push(`  - ${r.label}: ${fmtNum(r.tokens)} (${pct}%)`);
+    }
+  }
+
+  lines.push("", "Run it:", "npx ctx-burn --probe", "", "Repo: https://github.com/fournarin/ctx-burn");
+  return lines.join("\n");
 }
 
 function formatEmptyState(data: AuditReportData, c: Palette): string {

@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { scanInstructionFiles, scanMcpConfigs } from "./scanner.js";
 import { auditMcpServers, DEFAULT_PROBE_TIMEOUT_MS } from "./mcp-registry.js";
-import { createPalette, fmtNum, formatHelp, formatReport, Palette } from "./format.js";
+import { createPalette, fmtNum, formatHelp, formatReport, formatShareReport, Palette } from "./format.js";
 
 function readPackageVersion(): string {
   try {
@@ -65,6 +65,7 @@ async function main(): Promise<void> {
         probe: { type: "boolean", short: "p", default: false },
         timeout: { type: "string", short: "t", default: String(DEFAULT_PROBE_TIMEOUT_MS) },
         json: { type: "boolean", short: "j", default: false },
+        share: { type: "boolean", default: false },
         context: { type: "string", short: "c", default: "200k" },
         budget: { type: "string", short: "b" },
         "no-global": { type: "boolean", default: false },
@@ -121,6 +122,11 @@ async function main(): Promise<void> {
   const includeGlobal = !values["no-global"];
   const liveProbe = Boolean(values.probe);
   const jsonOutput = Boolean(values.json);
+  const shareOutput = Boolean(values.share);
+
+  if (jsonOutput && shareOutput) {
+    fail(`--json and --share cannot be used together. Run ${cErr.bold}ctx-burn --help${cErr.reset} for usage.`, cErr);
+  }
 
   const { rules, conditionalRules } = scanInstructionFiles(targetDir, includeGlobal);
   const mcpConfigs = scanMcpConfigs(targetDir, includeGlobal);
@@ -162,6 +168,17 @@ async function main(): Promise<void> {
         null,
         2
       )
+    );
+  } else if (shareOutput) {
+    console.log(
+      formatShareReport({
+        contextWindow,
+        liveProbe,
+        includeGlobal,
+        rules,
+        conditionalRules,
+        mcps
+      })
     );
   } else {
     console.log(

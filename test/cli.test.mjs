@@ -673,12 +673,42 @@ test("--budget pass/fail, empty state, smart rule tip, and NO_COLOR behavior", a
   assert.equal(helpRes.code, 0);
   assert.match(helpRes.stdout, /o200k_base/);
   assert.match(helpRes.stdout, /--timeout/);
+  assert.match(helpRes.stdout, /--share/);
   assert.equal(/\x1b\[/.test(helpRes.stdout), false);
 
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   const verRes = await runCli(["--version"]);
   assert.equal(verRes.code, 0);
   assert.equal(verRes.stdout.trim(), pkg.version);
+});
+
+test("--share prints compact benchmark summary and rejects --share with --json", async (t) => {
+  const projectDir = makeTempDir("ctx-burn-share-");
+  t.after(() => fs.rmSync(projectDir, { recursive: true, force: true }));
+
+  fs.writeFileSync(path.join(projectDir, "CLAUDE.md"), "Always validate inputs and outputs.\n".repeat(40), "utf8");
+  fs.writeFileSync(
+    path.join(projectDir, ".mcp.json"),
+    JSON.stringify({
+      mcpServers: {
+        github: { command: "npx", args: ["@modelcontextprotocol/server-github"] },
+        playwright: { command: "npx", args: ["@playwright/mcp"] }
+      }
+    }),
+    "utf8"
+  );
+
+  const shareRes = await runCli([projectDir, "--no-global", "--share"], { env: { NO_COLOR: "1" } });
+  assert.equal(shareRes.code, 0);
+  assert.match(shareRes.stdout, /^ctx-burn benchmark/m);
+  assert.match(shareRes.stdout, /- Turn-0 tax:/);
+  assert.match(shareRes.stdout, /- Top MCP sources:/);
+  assert.match(shareRes.stdout, /Run it:\n/);
+  assert.equal(/\x1b\[/.test(shareRes.stdout), false);
+
+  const invalidRes = await runCli([projectDir, "--share", "--json"], { env: { NO_COLOR: "1" } });
+  assert.equal(invalidRes.code, 1);
+  assert.match(invalidRes.stderr, /--json and --share cannot be used together/);
 });
 
 test("scans AGENTS.override.md, GEMINI.md, .clinerules (file and dir), and .github/instructions/*.instructions.md", async (t) => {
