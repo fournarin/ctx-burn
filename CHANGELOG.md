@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to `ctx-burn` are documented in this file.
+
+## [0.1.2] - 2026-12-10
+
+- Capture and tokenize MCP server `instructions` returned in the JSON-RPC `initialize` handshake during `--probe`
+- Display per-server `tools + inst` breakdown in the CLI report while keeping 72-column alignment
+- Add `toolTokens` and `instructionTokens` fields to `--json` output while keeping combined `tokens` for sorting and `--budget` enforcement
+
+## [0.1.1] - 2026-12-09
+
+- Full Windows, macOS, and Linux support (CI matrix across Node 20 and 22)
+- Safe Windows `--probe` execution without `shell: true` and reliable process-tree teardown
+- Added scanners for `AGENTS.override.md`, `.clinerules`, `.github/instructions/**/*.instructions.md`, and Gemini CLI (`GEMINI.md`, `settings.json`)
+- Added `FORCE_COLOR` support and improved resilience for broken symlinks and empty/comment-only JSONC files
+
+## [0.1.0] - 2026-12-09
+
+- Initial release of `ctx-burn` (`o200k_base` rule/instruction tokenizer, `.cursor/rules/*.mdc` frontmatter parsing, multi-agent MCP config scanner, `--probe`, `--budget`, and `--json`)

@@ -36,6 +36,12 @@ npx ctx-burn ./path/to/repo
 npx ctx-burn --probe
 ```
 
+```text
+MCP Servers (live stdio JSON-RPC probe)
+  postgres (6 tools + 246 inst)           428 tokens   0.2%  live
+  plain_mcp (4 tools)                     122 tokens   0.1%  live
+```
+
 ## Why not just `/context`? & Accuracy Notes
 
 - **Cross-agent pre-flight & CI gate:** Audits all configs simultaneously before opening a session—catching global MCP leaks across Cursor, Claude, VS Code, Windsurf, and Gemini—separates `.mdc` frontmatter, and runs as a CI gate (`--budget`).
@@ -85,6 +91,13 @@ Example GitHub Actions step:
 - name: Check Turn-0 Context Budget
   run: npx --yes ctx-burn --no-global --budget 20k
 ```
+
+<details>
+<summary>Machine-readable JSON output (<code>--json</code>)</summary>
+
+Run `npx ctx-burn --probe --json` for structured output in CI scripts (`totalTurn0Tokens`, `remainingTokens`, `taxPercentage`, `rules`, `conditionalRules`, and per-server `mcpServers` including `toolTokens` and `instructionTokens` for live-probed servers).
+
+</details>
 
 ## Privacy & Security
 
