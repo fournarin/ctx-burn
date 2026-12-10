@@ -1,7 +1,7 @@
 {
   "name": "ctx-burn",
   "version": "0.1.2",
-  "description": "Audit the turn-0 context window tax of your AI coding agents (Claude Code, Cursor, Windsurf, Copilot, Gemini CLI, Cline, MCP servers).",
+  "description": "CLI to audit turn-0 token tax from AI agent rule files and MCP schemas before prompt #1.",
   "type": "module",
   "bin": {
     "ctx-burn": "dist/index.js"
@@ -16,6 +16,10 @@
     "url": "git+https://github.com/fournarin/ctx-burn.git"
   },
   "homepage": "https://github.com/fournarin/ctx-burn#readme",
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/fournarin"
+  },
   "bugs": {
     "url": "https://github.com/fournarin/ctx-burn/issues"
   },
@@ -27,16 +31,26 @@
   },
   "keywords": [
     "mcp",
+    "model-context-protocol",
     "claude-code",
     "cursor",
     "windsurf",
     "copilot",
     "gemini-cli",
     "cline",
+    "claude-desktop",
     "context-window",
+    "prompt-context",
+    "context-tax",
+    "token-tax",
     "llm",
     "tokens",
+    "tokenizer",
     "ai-agents",
+    "developer-tooling",
+    "observability",
+    "preflight",
+    "cli-tool",
     "cli"
   ],
   "license": "MIT",

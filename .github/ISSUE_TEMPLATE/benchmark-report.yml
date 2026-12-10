@@ -1,0 +1,63 @@
+name: Benchmark Report
+description: Share your turn-0 context tax before/after numbers using ctx-burn
+title: "benchmark: <agent stack> <before -> after>"
+labels:
+  - benchmark
+  - community
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve ctx-burn. Real benchmark reports build trust and help others optimize faster.
+  - type: input
+    id: stack
+    attributes:
+      label: Agent stack
+      description: Example: Cursor + Claude Code + 5 MCP servers
+      placeholder: Cursor + Claude Code + 5 MCP servers
+    validations:
+      required: true
+  - type: textarea
+    id: before
+    attributes:
+      label: Before optimization
+      description: Paste your ctx-burn output before changes
+      placeholder: |
+        Turn-0 Context Tax (200k window)
+          Rules + instructions: ...
+          MCP servers: ...
+          Total turn-0 tax: ...
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: What changed
+      description: What did you modify to reduce tax?
+      placeholder: Reduced global MCP servers, split conditional rules, added CI budget
+    validations:
+      required: true
+  - type: textarea
+    id: after
+    attributes:
+      label: After optimization
+      description: Paste your ctx-burn output after changes
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: percentage
+    attributes:
+      label: Estimated reduction
+      description: Optional quick summary
+      placeholder: 31% lower total turn-0 tokens
+    validations:
+      required: false
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Permission
+      options:
+        - label: I allow maintainers to quote this benchmark in README or release notes with attribution.
+          required: true

@@ -1,0 +1,50 @@
+name: Success Story
+description: Share how ctx-burn improved your agent workflow
+title: "success: <what improved>"
+labels:
+  - success-story
+  - community
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing your success story. These reports help other developers trust and adopt ctx-burn.
+  - type: input
+    id: stack
+    attributes:
+      label: Agent stack
+      description: Example: Cursor + Claude Code + 4 MCP servers
+      placeholder: Cursor + Claude Code + 4 MCP servers
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem before ctx-burn
+      description: What issue were you facing?
+      placeholder: High latency and weaker answers in long sessions
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome after using ctx-burn
+      description: What changed?
+      placeholder: Reduced turn-0 tax from 31k to 19k, improved prompt quality
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output snippet
+      description: Paste your command and a short output snippet
+      render: shell
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Permission
+      options:
+        - label: I allow maintainers to quote this story in README, docs, or release notes with attribution.
+          required: true
