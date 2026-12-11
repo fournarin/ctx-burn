@@ -14,7 +14,7 @@ function readPackageVersion(): string {
       return pkg.version.trim();
     }
   } catch {}
-  return "0.2.0";
+  return "0.3.0";
 }
 
 function parseTokenSize(val: string, flagName: string): number {

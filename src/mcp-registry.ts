@@ -499,7 +499,7 @@ export async function auditMcpServers(
   servers: McpServerConfig[],
   liveProbe: boolean,
   timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
-  clientVersion = "0.2.0"
+  clientVersion = "0.3.0"
 ): Promise<McpAuditResult[]> {
   const results = await Promise.all(
     servers.map(async (srv) => {

@@ -1,0 +1,67 @@
+name: ctx-burn
+description: Count the tokens your AI coding agent loads before the first prompt (rule files and MCP servers) and fail the job over a budget.
+author: fournarin
+branding:
+  icon: activity
+  color: orange
+
+inputs:
+  path:
+    description: Project directory to scan.
+    required: false
+    default: "."
+  budget:
+    description: Fail the step when turn-0 tokens go above this, e.g. 20k. Leave empty to only report.
+    required: false
+    default: ""
+  context:
+    description: Model context window used for the percentage, e.g. 128k, 200k, 1m.
+    required: false
+    default: 200k
+  probe:
+    description: Start stdio MCP servers and measure their real tool schemas (needs network and any env they require).
+    required: false
+    default: "false"
+  version:
+    description: ctx-burn version from npm. Defaults to the version of this action.
+    required: false
+    default: ""
+
+outputs:
+  tokens:
+    description: Total turn-0 tokens.
+    value: ${{ steps.report.outputs.tokens }}
+  percentage:
+    description: Share of the context window used before the first prompt.
+    value: ${{ steps.report.outputs.percentage }}
+  json:
+    description: Path to the full JSON report.
+    value: ${{ steps.report.outputs.json }}
+
+runs:
+  using: composite
+  steps:
+    - name: Scan agent config
+      id: scan
+      shell: bash
+      env:
+        CTX_PATH: ${{ inputs.path }}
+        CTX_CONTEXT: ${{ inputs.context }}
+        CTX_PROBE: ${{ inputs.probe }}
+        CTX_VERSION: ${{ inputs.version }}
+      run: |
+        if [ -z "$CTX_VERSION" ]; then
+          CTX_VERSION="$(node -p "require(process.argv[1]).version" "$GITHUB_ACTION_PATH/package.json")"
+        fi
+        args=("$CTX_PATH" --no-global --json --context "$CTX_CONTEXT")
+        if [ "$CTX_PROBE" = "true" ]; then args+=(--probe); fi
+        npx --yes "ctx-burn@$CTX_VERSION" "${args[@]}" > "$RUNNER_TEMP/ctx-burn.json"
+        echo "file=$RUNNER_TEMP/ctx-burn.json" >> "$GITHUB_OUTPUT"
+
+    - name: Report
+      id: report
+      shell: bash
+      env:
+        CTX_JSON: ${{ steps.scan.outputs.file }}
+        CTX_BUDGET: ${{ inputs.budget }}
+      run: node "$GITHUB_ACTION_PATH/action/report.mjs"
