@@ -1,7 +1,7 @@
 {
   "name": "ctx-burn",
   "version": "0.3.0",
-  "description": "CLI to audit turn-0 token tax from AI agent rule files and MCP schemas before prompt #1.",
+  "description": "See how many tokens your AI coding agent loads before the first prompt: rule files and MCP servers for Claude Code, Codex, Cursor, Copilot, Windsurf and Gemini CLI.",
   "type": "module",
   "bin": {
     "ctx-burn": "dist/index.js"
@@ -53,7 +53,13 @@
     "observability",
     "preflight",
     "cli-tool",
-    "cli"
+    "cli",
+    "github-action",
+    "token-counter",
+    "token-usage",
+    "mcp-tools",
+    "agents-md",
+    "claude-md"
   ],
   "license": "MIT",
   "dependencies": {
