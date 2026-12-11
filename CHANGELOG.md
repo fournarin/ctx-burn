@@ -2,6 +2,10 @@
 
 All notable changes to `ctx-burn` are documented in this file.
 
+## [0.3.1] - 2026-12-11
+
+- GitHub Action only: shorter `action.yml` description so it can be listed in GitHub Marketplace. The npm package is unchanged and the action still runs `ctx-burn@0.3.0`.
+
 ## [0.3.0] - 2026-12-11
 
 - Add a GitHub Action (`uses: fournarin/ctx-burn@v0.3.0`): writes a per-source token table to the job summary, exposes `tokens` and `percentage` outputs, and can fail the job over a `budget`

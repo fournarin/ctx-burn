@@ -104,7 +104,7 @@ Missing a client or a config path? [Open an issue](https://github.com/fournarin/
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: fournarin/ctx-burn@v0.3.0
+- uses: fournarin/ctx-burn@v0.3.1
   with:
     budget: 20k   # optional: fail the job above 20k tokens
 ```
