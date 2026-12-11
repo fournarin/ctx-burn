@@ -1,0 +1,27 @@
+name: Bug report
+description: Wrong count, missed file, crash, or a --probe problem
+title: "bug: "
+labels:
+  - bug
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you ran, what you expected, and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: ctx-burn output
+      description: Paste the output, or `--json` output. Remove anything private first.
+      render: shell
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: ctx-burn version, Node version, OS
+      placeholder: ctx-burn 0.1.2, Node 22, macOS 15
+    validations:
+      required: true
