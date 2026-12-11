@@ -1,5 +1,5 @@
 name: ctx-burn
-description: Count the tokens your AI coding agent loads before the first prompt (rule files and MCP servers) and fail the job over a budget.
+description: Count the tokens your AI coding agent loads before the first prompt, and fail CI over a budget.
 author: fournarin
 branding:
   icon: activity
