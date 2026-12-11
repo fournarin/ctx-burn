@@ -23,7 +23,7 @@ Every session with Claude Code, Cursor, Copilot or Gemini CLI starts by loading 
 - **Measure, don't guess.** `--probe` starts your local stdio MCP servers and counts their real `tools/list` schemas and `initialize` instructions.
 - **Counts what actually loads.** Cursor `.mdc` frontmatter is parsed, so glob-scoped rules show as deferred instead of being counted.
 - **One run, every agent.** Claude Code, Codex, Claude Desktop, Cursor, Windsurf, VS Code Copilot, Gemini CLI and Cline.
-- **Keep it small in CI.** `--budget 20k` exits 1 when project-level overhead grows past a limit.
+- **Keep it small in CI.** The GitHub Action posts a per-server table to the job summary and can fail the job when overhead grows past a budget.
 - **Private by default.** No network calls, no telemetry, one runtime dependency.
 
 ## Example output
@@ -100,12 +100,35 @@ Missing a client or a config path? [Open an issue](https://github.com/fournarin/
 
 ## Use it in CI
 
+### GitHub Action
+
+```yaml
+- uses: actions/checkout@v4
+- uses: fournarin/ctx-burn@v0.3.0
+  with:
+    budget: 20k   # optional: fail the job above 20k tokens
+```
+
+The action writes a table of every rule file and MCP server to the job summary, so a pull request that adds a heavy MCP server shows up in review.
+
+| Input | Default | What it does |
+| --- | --- | --- |
+| `path` | `.` | Directory to scan |
+| `budget` | empty | Fail the step above this many tokens, e.g. `20k` |
+| `context` | `200k` | Context window used for the percentage |
+| `probe` | `false` | Start stdio MCP servers and measure their real schemas |
+| `version` | this release | ctx-burn version from npm |
+
+Outputs: `tokens`, `percentage` and `json` (path to the full report).
+
+### Any other CI
+
 ```yaml
 - name: Enforce turn-0 context budget
   run: npx --yes ctx-burn --no-global --budget 20k
 ```
 
-`--no-global` keeps the check to files in the repo, so it gives the same result on every machine.
+`--no-global` keeps the check to files in the repo, so it gives the same result on every machine. The GitHub Action always runs this way.
 
 ## FAQ
 

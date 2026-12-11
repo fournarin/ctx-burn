@@ -33,3 +33,41 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  action:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run the action within budget
+        id: ok
+        uses: ./
+        with:
+          path: test/fixtures/action-demo
+          budget: 50k
+          version: latest
+
+      - name: Run the action over budget
+        id: over
+        continue-on-error: true
+        uses: ./
+        with:
+          path: test/fixtures/action-demo
+          budget: "100"
+          version: latest
+
+      - name: Check results
+        shell: bash
+        env:
+          TOKENS: ${{ steps.ok.outputs.tokens }}
+          OVER_OUTCOME: ${{ steps.over.outcome }}
+        run: |
+          echo "tokens=$TOKENS over=$OVER_OUTCOME"
+          test "$TOKENS" -gt 1000
+          test "$OVER_OUTCOME" = "failure"

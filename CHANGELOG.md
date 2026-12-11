@@ -2,6 +2,10 @@
 
 All notable changes to `ctx-burn` are documented in this file.
 
+## [0.3.0] - 2026-12-11
+
+- Add a GitHub Action (`uses: fournarin/ctx-burn@v0.3.0`): writes a per-source token table to the job summary, exposes `tokens` and `percentage` outputs, and can fail the job over a `budget`
+
 ## [0.2.0] - 2026-12-11
 
 - Add OpenAI Codex support: MCP servers from `.codex/config.toml` and `~/.codex/config.toml` (respects `CODEX_HOME`, skips `enabled = false`), plus global `~/.codex/AGENTS.md` and `AGENTS.override.md`
