@@ -6,6 +6,8 @@ All notable changes to `ctx-burn` are documented in this file.
 
 - Add OpenAI Codex support: MCP servers from `.codex/config.toml` and `~/.codex/config.toml` (respects `CODEX_HOME`, skips `enabled = false`), plus global `~/.codex/AGENTS.md` and `AGENTS.override.md`
 - Built-in TOML reader for Codex config, no new dependencies
+- Replace offline MCP estimates with live measurements of 23 popular servers (Sentry, Firecrawl, MongoDB, Notion, Playwright, Chrome DevTools, Context7 and more); several earlier estimates were off by 2x or more
+- Add `docs/mcp-token-costs.md` with the full measured table, versions and method
 
 ## [0.1.2] - 2026-12-10
 

@@ -13,7 +13,7 @@ npx ctx-burn
 
 ![ctx-burn terminal demo](https://raw.githubusercontent.com/fournarin/ctx-burn/main/assets/demo.gif)
 
-Every session with Claude Code, Cursor, Copilot or Gemini CLI starts by loading your rule files (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`) and the tool schemas of every enabled MCP server. A few popular MCP servers can take 15-20% of a 200k window before your first prompt, and you never see it.
+Every session with Claude Code, Cursor, Copilot or Gemini CLI starts by loading your rule files (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`) and the tool schemas of every enabled MCP server. One popular MCP server can take over 20% of a 200k window before your first prompt, and you never see it.
 
 `ctx-burn` shows that number per file and per server, offline, for every agent on your machine in one run.
 
@@ -39,17 +39,35 @@ Rules & Instructions (exact tokenizer count)
   .cursor/rules/ (conditional)             1 skipped  (11 deferred)
 
 MCP Servers (registry est.; pass --probe for live)
-  github (42 tools)                   ~16,420 tokens   8.2%  HEAVY
-  playwright (24 tools)                ~9,810 tokens   4.9%  HEAVY
+  notion (24 tools)                   ~17,500 tokens   8.8%  HEAVY
+  playwright (25 tools)                ~4,717 tokens   2.4%
+  context7 (2 tools)                   ~1,699 tokens   0.8%
 ────────────────────────────────────────────────────────────────────────
-TURN-0 TAX:  ~26,253 tokens (13.1%)   Remaining: 173,747
-  ███████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  13.1% burned
-  ■ Rules (23)   ■ MCP (~26,230)   ░ Free (173,747)
+TURN-0 TAX:  ~23,939 tokens (12.0%)   Remaining: 176,061
+  ██████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  12.0% burned
+  ■ Rules (23)   ■ MCP (~23,916)   ░ Free (176,061)
 
-Tip: Disabling github (.mcp.json) reclaims ~16,420 tokens/session.
+Tip: Disabling notion (.mcp.json) reclaims ~17,500 tokens/session.
 ```
 
-Numbers marked `~` are registry estimates. Add `--probe` to replace them with live counts.
+Numbers marked `~` come from ctx-burn's built-in measurements of popular servers. Add `--probe` to measure your own servers live.
+
+## How heavy are popular MCP servers?
+
+Measured live on 2026-12-11 (`tools/list` schemas + `initialize` instructions, `o200k_base`):
+
+| Server | Tools | Tokens | % of 200k |
+| :--- | ---: | ---: | ---: |
+| Sentry (`@sentry/mcp-server`) | 79 | 71,484 | 35.7% |
+| Firecrawl (`firecrawl-mcp`) | 39 | 41,290 | 20.6% |
+| MongoDB (`mongodb-mcp-server`) | 27 | 17,986 | 9.0% |
+| Notion (`@notionhq/notion-mcp-server`) | 24 | 17,500 | 8.8% |
+| Desktop Commander | 25 | 10,323 | 5.2% |
+| Chrome DevTools (`chrome-devtools-mcp`) | 37 | 8,089 | 4.0% |
+| Playwright (`@playwright/mcp`) | 25 | 4,717 | 2.4% |
+| Context7 (`@upstash/context7-mcp`) | 2 | 1,699 | 0.8% |
+
+All 23 servers we measured add up to 201,449 tokens, more than a whole 200k window. [Full table, versions and method](./docs/mcp-token-costs.md).
 
 ## Usage
 
