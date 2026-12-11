@@ -33,6 +33,8 @@
     "mcp",
     "model-context-protocol",
     "claude-code",
+    "codex",
+    "openai-codex",
     "cursor",
     "windsurf",
     "copilot",

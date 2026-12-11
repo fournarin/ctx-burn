@@ -22,7 +22,7 @@ Every session with Claude Code, Cursor, Copilot or Gemini CLI starts by loading 
 - **Find the heavy server.** Per-server MCP cost, so you know which one to turn off or scope to a project.
 - **Measure, don't guess.** `--probe` starts your local stdio MCP servers and counts their real `tools/list` schemas and `initialize` instructions.
 - **Counts what actually loads.** Cursor `.mdc` frontmatter is parsed, so glob-scoped rules show as deferred instead of being counted.
-- **One run, every agent.** Claude Code, Claude Desktop, Cursor, Windsurf, VS Code Copilot, Gemini CLI and Cline.
+- **One run, every agent.** Claude Code, Codex, Claude Desktop, Cursor, Windsurf, VS Code Copilot, Gemini CLI and Cline.
 - **Keep it small in CI.** `--budget 20k` exits 1 when project-level overhead grows past a limit.
 - **Private by default.** No network calls, no telemetry, one runtime dependency.
 
@@ -87,6 +87,7 @@ Or install it: `npm install -g ctx-burn`. Requires Node 18+. Works on macOS, Lin
 | Agent | Rule and instruction files | MCP configs |
 | :--- | :--- | :--- |
 | Claude Code | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/`, `~/.claude/CLAUDE.md` | `.mcp.json`, `~/.claude.json` (global and per-project) |
+| Codex | `~/.codex/AGENTS.md`, `~/.codex/AGENTS.override.md` (plus shared `AGENTS.md`) | `.codex/config.toml`, `~/.codex/config.toml` (respects `CODEX_HOME`) |
 | Claude Desktop | | `claude_desktop_config.json` |
 | Cursor | `.cursor/rules/*.mdc` (frontmatter-aware), `.cursorrules` | `.cursor/mcp.json`, `~/.cursor/mcp.json` |
 | Windsurf | `.windsurfrules` | `~/.codeium/windsurf/mcp_config.json` |
