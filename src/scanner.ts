@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { encode } from "gpt-tokenizer/encoding/o200k_base";
+import { readCodexMcpServers } from "./codex-toml.js";
 
 export interface RuleItem {
   label: string;
@@ -267,6 +268,13 @@ function scanRuleDirectory(
 }
 
 /** Scan project and optional global AI instruction files and recursive rule directories. */
+/** Codex keeps its config in $CODEX_HOME, defaulting to ~/.codex. */
+function codexHomeDir(home: string): string {
+  const fromEnv = process.env.CODEX_HOME?.trim();
+  if (fromEnv) return fromEnv;
+  return home ? path.join(home, ".codex") : "";
+}
+
 export function scanInstructionFiles(cwd: string, includeGlobal = true): RuleScanResult {
   const home = safeHomedir();
   const candidates: Array<{ path: string; label: string; scope: "project" | "global" }> = [
@@ -284,6 +292,13 @@ export function scanInstructionFiles(cwd: string, includeGlobal = true): RuleSca
 
   if (includeGlobal && home) {
     candidates.push({ path: path.join(home, ".claude", "CLAUDE.md"), label: "~/.claude/CLAUDE.md", scope: "global" });
+    const codexHome = codexHomeDir(home);
+    if (codexHome) {
+      candidates.push(
+        { path: path.join(codexHome, "AGENTS.override.md"), label: "~/.codex/AGENTS.override.md", scope: "global" },
+        { path: path.join(codexHome, "AGENTS.md"), label: "~/.codex/AGENTS.md", scope: "global" }
+      );
+    }
   }
 
   const rules: RuleItem[] = [];
@@ -561,6 +576,16 @@ export function scanMcpConfigs(cwd: string, includeGlobal = true): McpServerConf
     }
   }
 
+  const projectCodexToml = path.join(cwd, ".codex", "config.toml");
+  {
+    const resolvedKey = normalizePathForMatch(safeRealpath(projectCodexToml));
+    const raw = seenConfigPaths.has(resolvedKey) ? null : readFileSafe(projectCodexToml);
+    if (raw) {
+      seenConfigPaths.add(resolvedKey);
+      collectServerMap(readCodexMcpServers(raw), ".codex/config.toml", "project", candidateServers);
+    }
+  }
+
   if (claudeProjectEntry) {
     collectConfiguredServerMaps(claudeProjectEntry, "~/.claude.json (project)", "project", ["mcpServers", "servers"], candidateServers);
   }
@@ -611,6 +636,17 @@ export function scanMcpConfigs(cwd: string, includeGlobal = true): McpServerConf
       seenConfigPaths.add(resolvedKey);
 
       collectConfiguredServerMaps(parsed, cfg.label, "global", cfg.keys, candidateServers);
+    }
+
+    const codexHome = codexHomeDir(home);
+    if (codexHome) {
+      const codexToml = path.join(codexHome, "config.toml");
+      const resolvedKey = normalizePathForMatch(safeRealpath(codexToml));
+      const raw = seenConfigPaths.has(resolvedKey) ? null : readFileSafe(codexToml);
+      if (raw) {
+        seenConfigPaths.add(resolvedKey);
+        collectServerMap(readCodexMcpServers(raw), "~/.codex/config.toml", "global", candidateServers);
+      }
     }
   }
 

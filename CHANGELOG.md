@@ -2,6 +2,11 @@
 
 All notable changes to `ctx-burn` are documented in this file.
 
+## [Unreleased]
+
+- Add OpenAI Codex support: MCP servers from `.codex/config.toml` and `~/.codex/config.toml` (respects `CODEX_HOME`, skips `enabled = false`), plus global `~/.codex/AGENTS.md` and `AGENTS.override.md`
+- Built-in TOML reader for Codex config, no new dependencies
+
 ## [0.1.2] - 2026-12-10
 
 - Capture and tokenize MCP server `instructions` returned in the JSON-RPC `initialize` handshake during `--probe`

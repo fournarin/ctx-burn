@@ -1077,3 +1077,87 @@ rl.on("line", (line) => {
   const missingSrv = data.mcpServers.find((m) => m.name === "missing_cmd_srv");
   assert.equal(missingSrv.probeStatus, "error");
 });
+
+test("scans Codex config.toml MCP servers (project and global) and ~/.codex/AGENTS.md", async (t) => {
+  const projectDir = makeTempDir("ctx-burn-codex-proj-");
+  const homeDir = makeTempDir("ctx-burn-codex-home-");
+  const codexHomeAlt = makeTempDir("ctx-burn-codex-alt-");
+  t.after(() => {
+    for (const d of [projectDir, homeDir, codexHomeAlt]) fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  fs.mkdirSync(path.join(projectDir, ".codex"), { recursive: true });
+  fs.writeFileSync(
+    path.join(projectDir, ".codex", "config.toml"),
+    [
+      'model = "gpt-5" # unrelated setting',
+      "",
+      "[mcp_servers.context7]",
+      'command = "npx"',
+      "args = [",
+      '  "-y",',
+      "  '@upstash/context7-mcp', # trailing comment",
+      "]",
+      "",
+      "[mcp_servers.context7.env]",
+      'API_KEY = "x#not-a-comment"',
+      "",
+      '[mcp_servers."my server"]',
+      'command = "node"',
+      'args = ["server.js"]',
+      "",
+      "[mcp_servers.disabled_one]",
+      'command = "node"',
+      "enabled = false",
+      "",
+      "[mcp_servers.figma]",
+      'url = "https://mcp.figma.com/mcp"',
+      'http_headers = { "X-Region" = "us-east-1" }',
+      "",
+      "[profiles.fast]",
+      'model = "gpt-5-mini"',
+      ""
+    ].join("\n"),
+    "utf8"
+  );
+
+  fs.mkdirSync(path.join(homeDir, ".codex"), { recursive: true });
+  fs.writeFileSync(
+    path.join(homeDir, ".codex", "config.toml"),
+    '[mcp_servers.playwright]\ncommand = "npx"\nargs = ["@playwright/mcp@latest"]\n\n[mcp_servers.context7]\ncommand = "should-lose-to-project"\n',
+    "utf8"
+  );
+  const globalAgents = "Global Codex guidance.\n";
+  fs.writeFileSync(path.join(homeDir, ".codex", "AGENTS.md"), globalAgents, "utf8");
+
+  const res = await runCli([projectDir, "--json"], { homeDir, env: { CODEX_HOME: "" } });
+  assert.equal(res.code, 0, res.stderr);
+  const data = JSON.parse(res.stdout);
+  const byName = new Map(data.mcpServers.map((s) => [s.name, s]));
+
+  assert.ok(byName.has("context7"));
+  assert.equal(byName.get("context7").scope, "project");
+  assert.ok(byName.has("my server"));
+  assert.ok(byName.has("figma"));
+  assert.equal(byName.get("figma").transport, "remote");
+  assert.ok(!byName.has("disabled_one"));
+  assert.ok(byName.has("playwright"));
+  assert.equal(byName.get("playwright").scope, "global");
+
+  const rule = data.rules.find((r) => r.label === "~/.codex/AGENTS.md");
+  assert.equal(rule?.tokens, countExactTokens(globalAgents));
+
+  // CODEX_HOME overrides ~/.codex
+  fs.writeFileSync(path.join(codexHomeAlt, "config.toml"), '[mcp_servers.from_codex_home]\ncommand = "node"\n', "utf8");
+  const resAlt = await runCli([projectDir, "--json"], { homeDir, env: { CODEX_HOME: codexHomeAlt } });
+  assert.equal(resAlt.code, 0, resAlt.stderr);
+  const names = JSON.parse(resAlt.stdout).mcpServers.map((s) => s.name);
+  assert.ok(names.includes("from_codex_home"));
+  assert.ok(!names.includes("playwright"));
+
+  // --no-global still reads the project config only
+  const resLocal = await runCli([projectDir, "--no-global", "--json"], { homeDir, env: { CODEX_HOME: "" } });
+  const localNames = JSON.parse(resLocal.stdout).mcpServers.map((s) => s.name);
+  assert.ok(localNames.includes("context7"));
+  assert.ok(!localNames.includes("playwright"));
+});
