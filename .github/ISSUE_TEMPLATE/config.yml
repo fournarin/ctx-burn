@@ -1,5 +1,1 @@
-blank_issues_enabled: false
-contact_links:
-  - name: Questions and setup help
-    url: https://github.com/fournarin/ctx-burn/discussions
-    about: Ask questions, share setup screenshots, or request help interpreting results.
+blank_issues_enabled: true

@@ -1,161 +1,105 @@
 # ctx-burn
 
-**Stop burning context before prompt #1.**
+**See how many tokens your AI coding agent loads before you type anything.**
 
 [![npm version](https://img.shields.io/npm/v/ctx-burn.svg)](https://www.npmjs.com/package/ctx-burn)
 [![npm downloads](https://img.shields.io/npm/dm/ctx-burn.svg)](https://www.npmjs.com/package/ctx-burn)
-[![GitHub stars](https://img.shields.io/github/stars/fournarin/ctx-burn?style=social)](https://github.com/fournarin/ctx-burn/stargazers)
 [![CI](https://github.com/fournarin/ctx-burn/actions/workflows/ci.yml/badge.svg)](https://github.com/fournarin/ctx-burn/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/fournarin/ctx-burn/blob/main/LICENSE)
-
-Run once, see hidden token tax instantly, and protect your context budget forever.
-
-[Run in 10 seconds](#10-second-start) • [Open Benchmark Challenge](#benchmark-challenge-help-this-repo-grow) • [Star the repo](https://github.com/fournarin/ctx-burn)
-
-If you want to support this project in 30 seconds:
-
-1. Star this repo.
-2. Share one `ctx-burn --probe` screenshot.
-3. Post your before/after benchmark.
-
-![ctx-burn terminal demo gif](https://raw.githubusercontent.com/fournarin/ctx-burn/main/assets/demo.gif)
-
-Most AI coding sessions start with a hidden tax:
-
-- Rule files (`CLAUDE.md`, `.cursor/rules`, `AGENTS.md`, Copilot instructions)
-- MCP tool schemas from enabled servers
-
-That can cost **25k-45k+ tokens on turn 0** before your first prompt.
-
-`ctx-burn` audits that cost fast, offline, and across multiple agents in one command.
-
-If this saves your context window, please star the repo so more builders can find it.
-
-## Why People Star This
-
-- Shows a single number for turn-0 context tax in seconds.
-- Catches quality-killing bloat before long sessions degrade.
-- Works across Claude Code, Cursor, Windsurf, Cline, VS Code Copilot, Gemini CLI, and Claude Desktop.
-- Enforces a CI guardrail with `--budget` to prevent silent regressions.
-- Supports live MCP probing for real `initialize` instructions + `tools/list` schema size.
-
-## Who Should Use This
-
-- Solo builders using multiple agents and MCP servers.
-- AI teams that need stable quality across machines.
-- DevRel/tooling teams that want measurable setup diagnostics.
-- Security-conscious workflows that prefer local-first tooling.
-
-Detailed examples:
-
-- [Use Cases](./docs/use-cases.md)
-
-## 10-Second Start
 
 ```bash
 npx ctx-burn
 ```
 
-Audit another repo:
+![ctx-burn terminal demo](https://raw.githubusercontent.com/fournarin/ctx-burn/main/assets/demo.gif)
 
-```bash
-npx ctx-burn ./path/to/repo
-```
+Every session with Claude Code, Cursor, Copilot or Gemini CLI starts by loading your rule files (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`) and the tool schemas of every enabled MCP server. A few popular MCP servers can take 15-20% of a 200k window before your first prompt, and you never see it.
 
-Live-probe stdio MCP servers for precise `tools + inst` counts:
+`ctx-burn` shows that number per file and per server, offline, for every agent on your machine in one run.
 
-```bash
-npx ctx-burn --probe
-```
+## Why use it
 
-CI budget gate:
+- **Find the heavy server.** Per-server MCP cost, so you know which one to turn off or scope to a project.
+- **Measure, don't guess.** `--probe` starts your local stdio MCP servers and counts their real `tools/list` schemas and `initialize` instructions.
+- **Counts what actually loads.** Cursor `.mdc` frontmatter is parsed, so glob-scoped rules show as deferred instead of being counted.
+- **One run, every agent.** Claude Code, Claude Desktop, Cursor, Windsurf, VS Code Copilot, Gemini CLI and Cline.
+- **Keep it small in CI.** `--budget 20k` exits 1 when project-level overhead grows past a limit.
+- **Private by default.** No network calls, no telemetry, one runtime dependency.
 
-```bash
-npx ctx-burn --no-global --budget 20k
-```
-
-Share-ready benchmark summary:
-
-```bash
-npx ctx-burn --probe --share
-```
-
-## Real Output You Can Act On
+## Example output
 
 ```text
-Turn-0 Context Tax (200k window)
-  Rules + instructions:         9,842 tokens
-  MCP servers:                 17,331 tokens
-  Total turn-0 tax:            27,173 tokens (13.59%)
+$ npx ctx-burn --no-global
 
-MCP Servers (live stdio JSON-RPC probe)
-  postgres (6 tools + 246 inst)           428 tokens   0.2%  live
-  plain_mcp (4 tools)                     122 tokens   0.1%  live
+ctx-burn · Turn-0 Context Audit (200k window)                      HIGH
+────────────────────────────────────────────────────────────────────────
+Rules & Instructions (exact tokenizer count)
+  .cursor/rules/ (1 file)                  12 tokens   0.0%
+  CLAUDE.md                                11 tokens   0.0%
+  .cursor/rules/ (conditional)             1 skipped  (11 deferred)
+
+MCP Servers (registry est.; pass --probe for live)
+  github (42 tools)                   ~16,420 tokens   8.2%  HEAVY
+  playwright (24 tools)                ~9,810 tokens   4.9%  HEAVY
+────────────────────────────────────────────────────────────────────────
+TURN-0 TAX:  ~26,253 tokens (13.1%)   Remaining: 173,747
+  ███████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  13.1% burned
+  ■ Rules (23)   ■ MCP (~26,230)   ░ Free (173,747)
+
+Tip: Disabling github (.mcp.json) reclaims ~16,420 tokens/session.
 ```
 
-Decision flow:
+Numbers marked `~` are registry estimates. Add `--probe` to replace them with live counts.
 
-1. If total tax is high, reduce always-on rules and global MCP servers.
-2. Re-run to confirm reduction.
-3. Add `--budget` in CI to lock in improvements.
-
-## Benchmark Challenge (Help This Repo Grow)
-
-Want to help this project reach 16+ stars fast?
-
-1. Run `npx ctx-burn --probe` on your setup.
-2. Optimize your rules or MCP config.
-3. Run it again and share before/after numbers.
-
-Open a benchmark report here:
-
-- [Benchmark report template](./.github/ISSUE_TEMPLATE/benchmark-report.yml)
-
-Your report gives other developers confidence that this works in real projects.
-
-## Share in 30 Seconds
-
-Use one of these quick links after you run `ctx-burn` once:
-
-First, generate a compact summary you can paste:
+## Usage
 
 ```bash
-npx ctx-burn --probe --share
+npx ctx-burn                      # current project + your global configs
+npx ctx-burn ./path/to/repo       # another project
+npx ctx-burn --probe              # live-count local stdio MCP servers
+npx ctx-burn --no-global --budget 20k   # CI gate: exit 1 above 20k tokens
+npx ctx-burn --json               # machine-readable output
+npx ctx-burn --probe --share      # short text summary to paste in an issue or post
 ```
 
-- [Share on X](https://twitter.com/intent/tweet?text=I%20just%20audited%20turn-0%20context%20tax%20for%20my%20AI%20coding%20setup%20with%20ctx-burn.%20Useful%20if%20you%20use%20Cursor%2FClaude%2FCopilot%2FGemini.%20%23mcp%20%23aiagents&url=https%3A%2F%2Fgithub.com%2Ffournarin%2Fctx-burn)
-- [Share on LinkedIn](https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fgithub.com%2Ffournarin%2Fctx-burn)
-- [Post to Reddit (draft title)](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Ffournarin%2Fctx-burn&title=CLI%20to%20audit%20turn-0%20context%20tax%20for%20AI%20coding%20agents)
+Or install it: `npm install -g ctx-burn`. Requires Node 18+. Works on macOS, Linux and Windows.
 
-Want ready-to-paste post copy?
+## What gets scanned
 
-- [Launch Kit](./docs/launch-kit.md)
-- [Social Posts (TH/EN)](./docs/social-posts.md)
-- [48-Hour Release Kit](./docs/release-kit.md)
-- [Community Playbook](./docs/community-playbook.md)
+| Agent | Rule and instruction files | MCP configs |
+| :--- | :--- | :--- |
+| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/`, `~/.claude/CLAUDE.md` | `.mcp.json`, `~/.claude.json` (global and per-project) |
+| Claude Desktop | | `claude_desktop_config.json` |
+| Cursor | `.cursor/rules/*.mdc` (frontmatter-aware), `.cursorrules` | `.cursor/mcp.json`, `~/.cursor/mcp.json` |
+| Windsurf | `.windsurfrules` | `~/.codeium/windsurf/mcp_config.json` |
+| VS Code Copilot | `.github/copilot-instructions.md`, `.github/instructions/**/*.instructions.md` | `.vscode/mcp.json`, user `mcp.json` |
+| Gemini CLI | `GEMINI.md` | `.gemini/settings.json`, `~/.gemini/settings.json` |
+| Cline | `.clinerules` (file or folder) | |
+| Shared | `AGENTS.md`, `AGENTS.override.md` | |
 
-## What Gets Counted
+Missing a client or a config path? [Open an issue](https://github.com/fournarin/ctx-burn/issues/new/choose).
 
-- Instruction and rule files, recursively and symlink-safe.
-- Conditional `.cursor/rules/*.mdc` parsing (deferred rules are separated instead of over-counted).
-- MCP config files across local + global locations for major agent ecosystems.
-- Optional live stdio probing (`--probe`) for actual `initialize` instructions and live tool schemas.
-
-## Accuracy Model
-
-- Rule and instruction files are tokenized with `o200k_base` using `gpt-tokenizer`.
-- Unprobed MCP servers use offline registry estimates or heuristics and are shown with `~`.
-- `--probe` switches stdio servers to live JSON-RPC `initialize` + `tools/list` measurement.
-- For non-GPT tokenizers (for example Claude/Gemini), treat values as an operational baseline with normal model variance.
-
-## Use It In CI (Prevent Regressions)
+## Use it in CI
 
 ```yaml
 - name: Enforce turn-0 context budget
   run: npx --yes ctx-burn --no-global --budget 20k
 ```
 
-## CLI Options
+`--no-global` keeps the check to files in the repo, so it gives the same result on every machine.
+
+## FAQ
+
+**How is this different from `/context` in Claude Code?**
+`/context` shows one agent's usage inside a running session. `ctx-burn` checks every agent's config before you open a session, breaks MCP cost down per server, and can fail a CI job.
+
+**How accurate are the numbers?**
+Rule files are tokenized with `o200k_base` via `gpt-tokenizer`. That's exact for GPT models and typically within 5-10% for Claude and Gemini. Unprobed MCP servers use a built-in registry or a heuristic and are marked `~`. With `--probe`, stdio servers are measured live over JSON-RPC (`initialize` + `tools/list`).
+
+**Does it send anything anywhere?**
+No. File contents, keys and env vars stay on your machine. `--probe` only starts the local stdio commands already in your MCP configs, so use it only with configs you trust.
+
+## CLI options
 
 | Flag | Description | Default |
 | :--- | :--- | :--- |
@@ -172,41 +116,11 @@ Want ready-to-paste post copy?
 
 Respects `NO_COLOR` and `FORCE_COLOR`, and disables ANSI when output is non-TTY.
 
-## JSON Mode (For Tooling)
+`--json` returns `totalTurn0Tokens`, `remainingTokens`, `taxPercentage`, `rules`, `conditionalRules` and `mcpServers` (with `toolTokens` and `instructionTokens` when live-probed).
 
-```bash
-npx ctx-burn --probe --json
-```
+## Contributing
 
-Returns fields like:
-
-- `totalTurn0Tokens`
-- `remainingTokens`
-- `taxPercentage`
-- `rules`
-- `conditionalRules`
-- `mcpServers` (including `toolTokens` and `instructionTokens` when live-probed)
-
-## Launch Kit
-
-For copy/paste social posts, release checklist, and community launch steps:
-
-- [Launch Kit](./docs/launch-kit.md)
-- [Social Posts (TH/EN)](./docs/social-posts.md)
-- [48-Hour Release Kit](./docs/release-kit.md)
-- [Community Playbook](./docs/community-playbook.md)
-- [Use Cases](./docs/use-cases.md)
-- [Contributing Guide](./CONTRIBUTING.md)
-
-## Privacy and Security
-
-Default mode is fully offline and telemetry-free.
-
-- No file contents leave your machine.
-- No API keys or env vars are uploaded.
-- `--probe` only runs configured local stdio MCP commands (`initialize` + `tools/list`).
-
-Run `--probe` only with MCP configs you trust.
+Bug reports, new config paths and MCP registry updates are welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md). If you cut your turn-0 overhead with ctx-burn, a [benchmark report](https://github.com/fournarin/ctx-burn/issues/new?template=benchmark-report.yml) helps others see what to trim.
 
 ## License
 

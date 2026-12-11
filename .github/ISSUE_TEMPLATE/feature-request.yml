@@ -1,0 +1,17 @@
+name: New agent, config path or feature
+description: Ask for a client, config location or MCP server that ctx-burn should understand
+title: "feat: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: What should ctx-burn support?
+      description: For a new agent or config path, include where the file lives on each OS and an example of its format.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it matter to you?
