@@ -128,7 +128,7 @@ async function main(): Promise<void> {
     fail(`--json and --share cannot be used together. Run ${cErr.bold}ctx-burn --help${cErr.reset} for usage.`, cErr);
   }
 
-  const { rules, conditionalRules } = scanInstructionFiles(targetDir, includeGlobal);
+  const { rules, conditionalRules, deferred } = scanInstructionFiles(targetDir, includeGlobal);
   const mcpConfigs = scanMcpConfigs(targetDir, includeGlobal);
   const stdioCount = mcpConfigs.filter((s) => s.transport === "stdio").length;
   const showProbeStatus = liveProbe && !jsonOutput && Boolean(process.stderr.isTTY) && stdioCount > 0;
@@ -163,6 +163,7 @@ async function main(): Promise<void> {
           taxPercentage: Number((totalRatio * 100).toFixed(2)),
           rules,
           conditionalRules,
+          deferred,
           mcpServers: mcps
         },
         null,
@@ -177,6 +178,7 @@ async function main(): Promise<void> {
         includeGlobal,
         rules,
         conditionalRules,
+        deferred,
         mcps
       })
     );
@@ -189,6 +191,7 @@ async function main(): Promise<void> {
           includeGlobal,
           rules,
           conditionalRules,
+          deferred,
           mcps
         },
         c

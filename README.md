@@ -21,7 +21,7 @@ Every session with Claude Code, Cursor, Copilot or Gemini CLI starts by loading 
 
 - **Find the heavy server.** Per-server MCP cost, so you know which one to turn off or scope to a project.
 - **Measure, don't guess.** `--probe` starts your local stdio MCP servers and counts their real `tools/list` schemas and `initialize` instructions.
-- **Counts what actually loads.** Cursor `.mdc` frontmatter is parsed, so glob-scoped rules show as deferred instead of being counted.
+- **Counts what actually loads.** Cursor `.mdc` frontmatter is parsed, so glob-scoped rules show as deferred instead of being counted. Skills and subagents load lazily too: the agent sees each one's name and description at the start and reads the rest when it uses it, so ctx-burn counts the descriptions and lists the bodies as deferred. A skill with `disable-model-invocation: true` is deferred whole.
 - **One run, every agent.** Claude Code, Codex, Claude Desktop, Cursor, Windsurf, VS Code Copilot, Gemini CLI and Cline.
 - **Keep it small in CI.** The GitHub Action posts a per-server table to the job summary and can fail the job when overhead grows past a budget.
 - **Private by default.** No network calls, no telemetry, one runtime dependency.
@@ -86,8 +86,8 @@ Or install it: `npm install -g ctx-burn`. Requires Node 18+. Works on macOS, Lin
 
 | Agent | Rule and instruction files | MCP configs |
 | :--- | :--- | :--- |
-| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/`, `~/.claude/CLAUDE.md` | `.mcp.json`, `~/.claude.json` (global and per-project) |
-| Codex | `~/.codex/AGENTS.md`, `~/.codex/AGENTS.override.md` (plus shared `AGENTS.md`) | `.codex/config.toml`, `~/.codex/config.toml` (respects `CODEX_HOME`) |
+| Claude Code | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/`, `~/.claude/CLAUDE.md`; skill and subagent descriptions in `.claude/skills/`, `.claude/agents/` and the same under `~/.claude/` | `.mcp.json`, `~/.claude.json` (global and per-project) |
+| Codex | `~/.codex/AGENTS.md`, `~/.codex/AGENTS.override.md` (plus shared `AGENTS.md`); skill descriptions in `.agents/skills/` and `~/.codex/skills/` | `.codex/config.toml`, `~/.codex/config.toml` (respects `CODEX_HOME`) |
 | Claude Desktop | | `claude_desktop_config.json` |
 | Cursor | `.cursor/rules/*.mdc` (frontmatter-aware), `.cursorrules` | `.cursor/mcp.json`, `~/.cursor/mcp.json` |
 | Windsurf | `.windsurfrules` | `~/.codeium/windsurf/mcp_config.json` |
@@ -158,7 +158,7 @@ No. File contents, keys and env vars stay on your machine. `--probe` only starts
 
 Respects `NO_COLOR` and `FORCE_COLOR`, and disables ANSI when output is non-TTY.
 
-`--json` returns `totalTurn0Tokens`, `remainingTokens`, `taxPercentage`, `rules`, `conditionalRules` and `mcpServers` (with `toolTokens` and `instructionTokens` when live-probed).
+`--json` returns `totalTurn0Tokens`, `remainingTokens`, `taxPercentage`, `rules`, `conditionalRules`, `deferred` (every source that loads only when used, with its count and tokens) and `mcpServers` (with `toolTokens` and `instructionTokens` when live-probed).
 
 ## Contributing
 

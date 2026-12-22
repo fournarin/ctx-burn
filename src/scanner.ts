@@ -16,9 +16,17 @@ export interface ConditionalRuleSummary {
   deferredTokens: number;
 }
 
+/** Text that is on disk but only enters the context when something asks for it. */
+export interface DeferredGroup {
+  label: string;
+  count: number;
+  deferredTokens: number;
+}
+
 export interface RuleScanResult {
   rules: RuleItem[];
   conditionalRules: ConditionalRuleSummary;
+  deferred: DeferredGroup[];
 }
 
 export interface McpServerConfig {
@@ -267,6 +275,149 @@ function scanRuleDirectory(
   };
 }
 
+
+interface SkillFrontmatter {
+  name: string;
+  description: string;
+  disableModelInvocation: boolean;
+}
+
+/**
+ * Read name, description and disable-model-invocation from SKILL.md or agent
+ * frontmatter. Descriptions are often long, so folded (>) and literal (|)
+ * blocks and indented continuation lines are joined back into one string.
+ */
+function parseSkillFrontmatter(content: string): SkillFrontmatter | null {
+  const lines = content.replace(/^\uFEFF/, "").split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return null;
+  let endIdx = -1;
+  for (let i = 1; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (trimmed === "---" || trimmed === "...") {
+      endIdx = i;
+      break;
+    }
+  }
+  if (endIdx === -1) return null;
+
+  const values: Record<string, string> = {};
+  let activeKey: string | null = null;
+  for (const rawLine of lines.slice(1, endIdx)) {
+    if (activeKey && (/^\s+\S/.test(rawLine) || rawLine.trim() === "")) {
+      const piece = rawLine.trim();
+      if (piece) values[activeKey] = values[activeKey] ? `${values[activeKey]} ${piece}` : piece;
+      continue;
+    }
+    const kv = rawLine.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (!kv) {
+      activeKey = null;
+      continue;
+    }
+    const key = kv[1].toLowerCase();
+    const raw = kv[2].trim();
+    if (/^[>|][-+]?$/.test(raw) || raw === "") {
+      values[key] = "";
+      activeKey = key;
+    } else {
+      values[key] = stripYamlQuotes(raw);
+      activeKey = raw.startsWith('"') || raw.startsWith("'") ? null : key;
+    }
+  }
+
+  return {
+    name: values.name ?? "",
+    description: values.description ?? "",
+    disableModelInvocation: (values["disable-model-invocation"] ?? "").toLowerCase() === "true"
+  };
+}
+
+interface SkillScanOutcome {
+  item: RuleItem | null;
+  deferred: DeferredGroup | null;
+}
+
+/**
+ * Skills and subagents load lazily: at session start the agent sees only each
+ * one's name and description, and reads the rest when it uses it. So the
+ * descriptions count towards turn 0 and the bodies are reported as deferred.
+ * A skill with disable-model-invocation: true keeps even its description out
+ * until it is called by name, so all of it is deferred.
+ */
+function scanLazyDefinitions(
+  files: string[],
+  label: string,
+  noun: [string, string],
+  scope: "project" | "global"
+): SkillScanOutcome {
+  const loaded: string[] = [];
+  let deferredCount = 0;
+  let deferredTokens = 0;
+
+  for (const filePath of files) {
+    const text = readFileSafe(filePath);
+    if (text === null) continue;
+    const fm = parseSkillFrontmatter(text);
+    const fallbackName =
+      path.basename(filePath).toUpperCase() === "SKILL.MD" ? path.basename(path.dirname(filePath)) : path.basename(filePath, ".md");
+    const name = fm?.name || fallbackName;
+    const description = fm?.description ?? "";
+    deferredCount += 1;
+    if (fm?.disableModelInvocation || !description) {
+      deferredTokens += countTokens(text);
+      continue;
+    }
+    const summary = `${name}: ${description}`;
+    loaded.push(summary);
+    deferredTokens += Math.max(0, countTokens(text) - countTokens(summary));
+  }
+
+  const combined = loaded.join("\n");
+  const unit = loaded.length === 1 ? noun[0] : noun[1];
+  return {
+    item:
+      loaded.length > 0
+        ? {
+            label: `${label} (${loaded.length} ${unit})`,
+            scope,
+            tokens: countTokens(combined),
+            bytes: Buffer.byteLength(combined, "utf8")
+          }
+        : null,
+    deferred: deferredCount > 0 ? { label: `${label} (bodies)`, count: deferredCount, deferredTokens } : null
+  };
+}
+
+/** <root>/<skill>/SKILL.md, one level down, skipping symlinks like the rule scanners do. */
+function collectSkillFiles(root: string): string[] {
+  try {
+    const stat = fs.lstatSync(root);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return [];
+    return fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink())
+      .map((entry) => path.join(root, entry.name, "SKILL.md"))
+      .filter((file) => readFileSafe(file) !== null)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/** Subagent definitions: <root>/*.md. */
+function collectAgentFiles(root: string): string[] {
+  try {
+    const stat = fs.lstatSync(root);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return [];
+    return fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".md"))
+      .map((entry) => path.join(root, entry.name))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
 /** Scan project and optional global AI instruction files and recursive rule directories. */
 /** Codex keeps its config in $CODEX_HOME, defaulting to ~/.codex. */
 function codexHomeDir(home: string): string {
@@ -335,9 +486,44 @@ export function scanInstructionFiles(cwd: string, includeGlobal = true): RuleSca
     deferredTokens += dirResult.deferredTokens;
   }
 
+  const deferred: DeferredGroup[] = [];
+  if (conditionalCount > 0) {
+    deferred.push({ label: ".cursor/rules/ (conditional)", count: conditionalCount, deferredTokens });
+  }
+
+  const lazySources: Array<{ files: string[]; label: string; noun: [string, string]; scope: "project" | "global" }> = [
+    { files: collectSkillFiles(path.join(cwd, ".claude", "skills")), label: ".claude/skills/", noun: ["skill", "skills"], scope: "project" },
+    { files: collectSkillFiles(path.join(cwd, ".agents", "skills")), label: ".agents/skills/", noun: ["skill", "skills"], scope: "project" },
+    { files: collectAgentFiles(path.join(cwd, ".claude", "agents")), label: ".claude/agents/", noun: ["agent", "agents"], scope: "project" }
+  ];
+  if (includeGlobal && home) {
+    const codexHome = codexHomeDir(home);
+    lazySources.push(
+      { files: collectSkillFiles(path.join(home, ".claude", "skills")), label: "~/.claude/skills/", noun: ["skill", "skills"], scope: "global" },
+      { files: collectAgentFiles(path.join(home, ".claude", "agents")), label: "~/.claude/agents/", noun: ["agent", "agents"], scope: "global" }
+    );
+    if (codexHome) {
+      lazySources.push({ files: collectSkillFiles(path.join(codexHome, "skills")), label: "~/.codex/skills/", noun: ["skill", "skills"], scope: "global" });
+    }
+  }
+
+  const seenLazy = new Set<string>();
+  for (const source of lazySources) {
+    const files = source.files.filter((file) => {
+      const key = normalizePathForMatch(safeRealpath(file));
+      if (seenLazy.has(key)) return false;
+      seenLazy.add(key);
+      return true;
+    });
+    const outcome = scanLazyDefinitions(files, source.label, source.noun, source.scope);
+    if (outcome.item) rules.push(outcome.item);
+    if (outcome.deferred) deferred.push(outcome.deferred);
+  }
+
   return {
     rules: rules.sort((a, b) => b.tokens - a.tokens),
-    conditionalRules: { count: conditionalCount, deferredTokens }
+    conditionalRules: { count: conditionalCount, deferredTokens },
+    deferred
   };
 }
 
