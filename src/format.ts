@@ -1,4 +1,4 @@
-import { ConditionalRuleSummary, RuleItem } from "./scanner.js";
+import { ConditionalRuleSummary, DeferredGroup, RuleItem } from "./scanner.js";
 import { McpAuditResult } from "./mcp-registry.js";
 
 export const REPORT_WIDTH = 72;
@@ -23,6 +23,7 @@ export interface AuditReportData {
   includeGlobal: boolean;
   rules: RuleItem[];
   conditionalRules: ConditionalRuleSummary;
+  deferred: DeferredGroup[];
   mcps: McpAuditResult[];
 }
 
@@ -294,9 +295,9 @@ function buildTipLine(data: AuditReportData, rulesTokens: number, c: Palette): s
 
 /** Render the 72-column aligned terminal audit report. */
 export function formatReport(data: AuditReportData, c: Palette): string {
-  const { contextWindow, liveProbe, rules, conditionalRules, mcps } = data;
+  const { contextWindow, liveProbe, rules, deferred, mcps } = data;
 
-  if (rules.length === 0 && mcps.length === 0 && conditionalRules.count === 0) {
+  if (rules.length === 0 && mcps.length === 0 && deferred.length === 0) {
     return formatEmptyState(data, c);
   }
 
@@ -319,7 +320,7 @@ export function formatReport(data: AuditReportData, c: Palette): string {
     `${c.bold}${c.cyan}Rules & Instructions${c.reset} ${c.dim}(exact tokenizer count)${c.reset}`
   ];
 
-  if (rules.length === 0 && conditionalRules.count === 0) {
+  if (rules.length === 0 && deferred.length === 0) {
     lines.push(`  ${c.dim}No instruction files found (CLAUDE.md, AGENTS.md, .cursor/rules)${c.reset}`);
   } else {
     for (const r of rules) {
@@ -334,14 +335,12 @@ export function formatReport(data: AuditReportData, c: Palette): string {
       );
     }
 
-    if (conditionalRules.count > 0) {
-      const skippedText = `${conditionalRules.count} skipped`.padStart(15);
-      const deferredText = `(${fmtNum(conditionalRules.deferredTokens)} deferred)`;
+    for (const group of deferred) {
+      const skippedText = `${group.count} skipped`.padStart(15);
+      const deferredText = `(${fmtNum(group.deferredTokens)} deferred)`;
       const rightWidth = 1 + skippedText.length + 2 + deferredText.length;
       const labelWidth = Math.max(16, Math.min(34, REPORT_WIDTH - 2 - rightWidth));
-      lines.push(
-        `  ${c.dim}${fitColumn(".cursor/rules/ (conditional)", labelWidth)} ${skippedText}  ${deferredText}${c.reset}`
-      );
+      lines.push(`  ${c.dim}${fitColumn(group.label, labelWidth)} ${skippedText}  ${deferredText}${c.reset}`);
     }
   }
 

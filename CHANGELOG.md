@@ -2,6 +2,12 @@
 
 All notable changes to `ctx-burn` are documented in this file.
 
+## [Unreleased]
+
+- Count skills and subagents the way the agents load them: the name and description of each skill in `.claude/skills/`, `~/.claude/skills/`, `.agents/skills/` and `~/.codex/skills/`, and of each subagent in `.claude/agents/` and `~/.claude/agents/`, count towards turn 0; the rest of each file is listed as deferred. Skills with `disable-model-invocation: true` are deferred whole.
+- `--json` adds `deferred`, a list of every source that loads only when used (conditional Cursor rules, skill and subagent bodies). `conditionalRules` stays for existing scripts.
+- The GitHub Action labels skill and subagent rows and lists every deferred source under the table.
+
 ## [0.3.1] - 2026-12-11
 
 - GitHub Action only: shorter `action.yml` description so it can be listed in GitHub Marketplace. The npm package is unchanged and the action still runs `ctx-burn@0.3.0`.

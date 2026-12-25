@@ -1161,3 +1161,80 @@ test("scans Codex config.toml MCP servers (project and global) and ~/.codex/AGEN
   assert.ok(localNames.includes("context7"));
   assert.ok(!localNames.includes("playwright"));
 });
+
+test("skills and subagents: descriptions count at turn 0, bodies and disable-model-invocation skills are deferred", async (t) => {
+  const projectDir = makeTempDir();
+  const homeDir = makeTempDir("ctx-burn-home-");
+  t.after(() => {
+    fs.rmSync(projectDir, { recursive: true, force: true });
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  const reviewSkill = `---
+name: review
+description: >
+  Review a pull request for correctness, tests and naming.
+  Use when the user asks for a review.
+---
+${"Read every changed file before commenting.\n".repeat(40)}
+`;
+  const deploySkill = `---
+name: deploy
+description: "Deploy the app to production"
+disable-model-invocation: true
+---
+${"Run the release checklist.\n".repeat(25)}
+`;
+  const globalSkill = `---
+name: clay
+description: Make stop-motion clay scenes in three.js.
+---
+${"Sculpt from soft shapes.\n".repeat(30)}
+`;
+  const agent = `---
+name: tester
+description: Writes and runs the tests for a change.
+tools: Read, Bash
+---
+${"You are a careful test engineer.\n".repeat(20)}
+`;
+
+  for (const [dir, body] of [
+    [path.join(projectDir, ".claude", "skills", "review"), reviewSkill],
+    [path.join(projectDir, ".claude", "skills", "deploy"), deploySkill],
+    [path.join(homeDir, ".claude", "skills", "clay"), globalSkill]
+  ]) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "SKILL.md"), body, "utf8");
+  }
+  fs.mkdirSync(path.join(projectDir, ".claude", "skills", "no-skill-file"), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, ".claude", "agents"), { recursive: true });
+  fs.writeFileSync(path.join(projectDir, ".claude", "agents", "tester.md"), agent, "utf8");
+
+  const res = await runCli([projectDir, "--json"], { homeDir });
+  assert.equal(res.code, 0);
+  const data = JSON.parse(res.stdout);
+  const byLabel = Object.fromEntries(data.rules.map((r) => [r.label, r]));
+
+  const reviewSummary = "review: Review a pull request for correctness, tests and naming. Use when the user asks for a review.";
+  assert.equal(byLabel[".claude/skills/ (1 skill)"].tokens, countExactTokens(reviewSummary));
+  assert.equal(byLabel["~/.claude/skills/ (1 skill)"].tokens, countExactTokens("clay: Make stop-motion clay scenes in three.js."));
+  assert.equal(byLabel["~/.claude/skills/ (1 skill)"].scope, "global");
+  assert.equal(byLabel[".claude/agents/ (1 agent)"].tokens, countExactTokens("tester: Writes and runs the tests for a change."));
+
+  const deferred = Object.fromEntries(data.deferred.map((g) => [g.label, g]));
+  assert.equal(deferred[".claude/skills/ (bodies)"].count, 2);
+  assert.equal(
+    deferred[".claude/skills/ (bodies)"].deferredTokens,
+    countExactTokens(reviewSkill) - countExactTokens(reviewSummary) + countExactTokens(deploySkill)
+  );
+  assert.equal(data.conditionalRules.count, 0);
+
+  const ruleTotal = data.rules.reduce((sum, r) => sum + r.tokens, 0);
+  assert.equal(data.totalTurn0Tokens, ruleTotal);
+
+  const human = await runCli([projectDir], { homeDir });
+  assert.equal(human.code, 0);
+  assert.match(human.stdout, /\.claude\/skills\/ \(1 skill\)/);
+  assert.match(human.stdout, /\.claude\/skills\/ \(bodies\)\s+2 skipped/);
+});

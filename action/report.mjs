@@ -24,7 +24,12 @@ const budget = budgetRaw ? parseTokenSize(budgetRaw) : null;
 const over = budget !== null && total > budget;
 
 const rows = [
-  ...(report.rules || []).map((r) => ({ kind: "Rule file", name: r.label, tokens: r.tokens, note: r.scope })),
+  ...(report.rules || []).map((r) => ({
+    kind: /skills\/ \(/.test(r.label) ? "Skill descriptions" : /agents\/ \(/.test(r.label) ? "Subagent descriptions" : "Rule file",
+    name: r.label,
+    tokens: r.tokens,
+    note: r.scope
+  })),
   ...(report.mcpServers || []).map((s) => ({
     kind: "MCP server",
     name: s.name,
@@ -49,10 +54,16 @@ if (rows.length) {
 } else {
   lines.push("No rule files or MCP servers found.");
 }
-const deferred = report.conditionalRules?.deferredTokens || 0;
-if (deferred) {
+// ctx-burn 0.4+ reports every lazily loaded source in `deferred`; older versions only had conditionalRules.
+const deferredGroups = Array.isArray(report.deferred)
+  ? report.deferred
+  : report.conditionalRules?.count
+    ? [{ label: "Conditional Cursor rules", count: report.conditionalRules.count, deferredTokens: report.conditionalRules.deferredTokens }]
+    : [];
+if (deferredGroups.length) {
   lines.push("");
-  lines.push(`${report.conditionalRules.count} conditional rules (${fmt(deferred)} tokens) load only when their files are opened and are not counted above.`);
+  lines.push("Loaded only when used, so not counted above:");
+  for (const g of deferredGroups) lines.push(`- ${cell(g.label)}: ${g.count} (${fmt(g.deferredTokens)} tokens)`);
 }
 lines.push("");
 lines.push("<sub>Measured with [ctx-burn](https://github.com/fournarin/ctx-burn).</sub>");
